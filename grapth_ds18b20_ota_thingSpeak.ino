@@ -12,10 +12,7 @@
 #define ONE_WIRE_BUS D1
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature DS18B20(&oneWire);
-char temperatureCString[6];
-char temperatureFString[6];
 
-const char* host = "esp8266-webupdate";
 const char* ssid = "ZyXEL";
 const char* password = "QWERTYASDFGZXC";
 
@@ -33,14 +30,24 @@ unsigned long myChannelNumber = 1;  // 2644411
 const char * myWriteAPIKey = "X8T6T18LVRASJHTI";
 
 
-const uint16_t lengt=48; //max kol tochek trenda
+const uint16_t lengt=36; //max kol tochek trenda
+const uint16_t sensCntMax = 5;
+int sensCnt=0;
 uint16_t tick=0;
 time_t tnow[lengt];
 float h[lengt], t[lengt];
+float temp[sensCntMax][lengt];
+// текущая температура сенсоров
+float curTemp[sensCntMax];
+// хранит номер сенсора из списка сенсоров
+int Numsens[sensCntMax];
 float tempC;
 float tempF;
+bool SensorsOverflow = false;
 
 SensorConfig sensorconfig;
+
+int freeHeap=0;
 
 void handleRoot() {
   String trendstr;
@@ -56,11 +63,14 @@ void handleRoot() {
 \
       function drawChart() {\
         var data = new google.visualization.DataTable();\
-      data.addColumn('datetime', 'Time');\
-      data.addColumn('number', 'Temp1, C');\
-      data.addColumn('number', 'Temp2, C');\
-\
-      data.addRows([");
+      data.addColumn('datetime', 'Time');");
+
+  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+  for ( int i = 0; i < cnt ; i++) {  
+    trendstr += "data.addColumn('number', 'Temp"+ String(Numsens[i]) +", C');";
+  }
+  trendstr += "data.addRows([";  
+
   uint16_t k, y=0;
   for (int i=1; i <= lengt; i++){
     k = tick-1 + i;
@@ -70,10 +80,12 @@ void handleRoot() {
       if (k>lengt-1) k = k - lengt;
       trendstr += "[new Date(";
       trendstr += String(tnow[k]-(4*3600)); //2- chasovoy poyas
-      trendstr += "*1000), ";
-      trendstr += t[k];
-      trendstr += ", ";
-      trendstr += h[k];
+      trendstr += "*1000), ";      
+      for ( int i = 0; i < cnt ; i++) {  
+        trendstr += temp[i][k];  
+        if (i < cnt-1)
+          trendstr += ", ";
+      }
       trendstr += "]";
     }
   }
@@ -113,7 +125,7 @@ void handleRoot() {
 //   return sout;
 // }
 
-const long interval = 10000; //interval zapisi danih dlya trenda
+const long interval = 1000; //interval zapisi danih dlya trenda
 unsigned long previousMillis = 0;
 
 void setup(void){
@@ -148,9 +160,21 @@ void setup(void){
   server.on("/", handleRoot);
   server.begin();
  
-  Serial.printf("HTTPUpdateServer ready! Open http://%s.local/update in your browser\n", host);
+  //Serial.printf("HTTPUpdateServer ready! Open http://%s.local/update in your browser\n", host);
 
   DS18B20.setResolution( 11);
+
+   // Получение количества свободной памяти
+    freeHeap = ESP.getFreeHeap();
+    
+    Serial.print("Свободная память: ");
+    Serial.print(freeHeap);
+    Serial.println(" байт");
+
+    for (int i=0; i < sensCntMax; i++)
+    {
+      Numsens[i] = 0;
+    }
   
 }
 
@@ -174,10 +198,6 @@ void loop(void){
       } 
       Serial.println("\nConnected.");
     }
-    
-
-    Serial.print("Temperature (ºC): ");
-    Serial.println(tempC);
     
     tochka();
 
@@ -204,34 +224,59 @@ void getTemperature() {
   do {
     DS18B20.requestTemperatures(); 
     tempC = DS18B20.getTempCByIndex(0);
-    dtostrf(tempC, 2, 2, temperatureCString);
-    tempF = DS18B20.getTempFByIndex(0);
-    dtostrf(tempF, 3, 2, temperatureFString);
     delay(100);
   } while (tempC == 85.0 || tempC == (-127.0));
 
   DeviceAddress tempDeviceAddress;
-    for (int i = 0; i < DS18B20.getDeviceCount(); i++) {
+  sensCnt = DS18B20.getDeviceCount();
+    for (int i = 0; i < sensCnt; i++) {
       DS18B20.getAddress(tempDeviceAddress, i);
       int number = sensorconfig.getSensorNumber(tempDeviceAddress);
       if (number != -1) {
         float tempC = DS18B20.getTempC(tempDeviceAddress);
+        // индекс сенсора - определить индекс сенсора, чтобы в нужное место записать данные
+        int indSens = -1;
+        int indEmptySens = -1;
+        for (int j = 0 ; j < sensCntMax; j++) 
+        {
+          if ( Numsens[j] == number)
+          {
+            indSens = j;
+            break;
+          }
+          else {
+            if ( Numsens[j] == 0) {
+              Numsens[j] = number;
+              indSens = j;
+              break;
+            }
+          }
+        }        
+        if (indSens == -1) {
+          SensorsOverflow = true;
+          Serial.printf("Max amount sensors only %s\n", sensCntMax);
+        }
+        else {
+          curTemp[indSens]= tempC;
+        }        
         Serial.print("Sensor ");
         Serial.print(number);
         Serial.print(" Temperature: ");
-        Serial.println(tempC);
-        Serial.print(DS18B20.getResolution(tempDeviceAddress), DEC);
+        Serial.print(tempC);
+        Serial.print(" Index in array = ");
+        Serial.print(indSens);
         Serial.println();
       }
     }
-
 }
 
 
 
 void tochka(){
-  h[tick] = tempC;
-  t[tick] = tempF;
+  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+  for ( int i = 0; i < cnt ; i++) {
+    temp[i][tick] = curTemp[i];
+  }
   tnow[tick] = time(nullptr);
   Serial.print(String(ctime(&tnow[tick])));
   if (tick<lengt-1) tick ++; else tick = 0;

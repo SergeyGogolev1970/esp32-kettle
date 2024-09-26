@@ -6,11 +6,10 @@
 #include <time.h>
 #include <DallasTemperature.h>
 #include "ThingSpeak.h"
-#include <ESP8266mDNS.h>
 #include <ESP8266HTTPUpdateServer.h>
-#include "MyLib\SensorConfig.h"
+#include "SensorConfig.h"
 
-#define ONE_WIRE_BUS 2
+#define ONE_WIRE_BUS D1
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature DS18B20(&oneWire);
 char temperatureCString[6];
@@ -29,9 +28,7 @@ IPAddress subnet(255,255,255,0);
 ESP8266WebServer server(80);
 ESP8266HTTPUpdateServer httpUpdater;
 
-
 WiFiClient  client;
-
 unsigned long myChannelNumber = 1;  // 2644411
 const char * myWriteAPIKey = "X8T6T18LVRASJHTI";
 
@@ -42,6 +39,8 @@ time_t tnow[lengt];
 float h[lengt], t[lengt];
 float tempC;
 float tempF;
+
+SensorConfig sensorconfig;
 
 void handleRoot() {
   String trendstr;
@@ -58,8 +57,8 @@ void handleRoot() {
       function drawChart() {\
         var data = new google.visualization.DataTable();\
       data.addColumn('datetime', 'Time');\
-      data.addColumn('number', 'Temp, C');\
-      data.addColumn('number', 'Humidity, %');\
+      data.addColumn('number', 'Temp1, C');\
+      data.addColumn('number', 'Temp2, C');\
 \
       data.addRows([");
   uint16_t k, y=0;
@@ -99,20 +98,28 @@ void handleRoot() {
     </script>\
   </head>\
   <body>");
-  trendstr += "<div id='update'><a href='http:\\\\"+curIp+"\\update'>update</a></div>";
+  //trendstr += showTemp();
+  trendstr += "<div id='update'><a href='\\update'>update</a></div>";
   trendstr += F("<div id='curve_chart' style='width: 100%; height: 600px'></div>\
   </body>\
 </html>");
   server.send ( 200, F("text/html"), trendstr );
 }
 
-const long interval = 1800000; //interval zapisi danih dlya trenda
+
+// string showTemp() {
+//   string sout;
+//   sout = "<div id='temp'>temp here</div>";
+//   return sout;
+// }
+
+const long interval = 10000; //interval zapisi danih dlya trenda
 unsigned long previousMillis = 0;
 
 void setup(void){
   Serial.begin(115200); 
 
-  WiFi.mode(WIFI_AP_STA);
+  WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
   //WiFi.config(ip, gateway, subnet);
 
@@ -136,21 +143,23 @@ void setup(void){
   tochka();
   ThingSpeak.begin(client);  // Initialize ThingSpeak
 
-  MDNS.begin(host);
 
   httpUpdater.setup(&server);
   server.on("/", handleRoot);
   server.begin();
  
-  MDNS.addService("http", "tcp", 80);
   Serial.printf("HTTPUpdateServer ready! Open http://%s.local/update in your browser\n", host);
 
+  DS18B20.setResolution( 11);
+  
 }
 
 
 void loop(void){
   server.handleClient();
-  MDNS.update();
+
+  
+  getTemperature();
   
   unsigned long currentMillis = millis();
   if (currentMillis - previousMillis >= interval) {
@@ -166,7 +175,6 @@ void loop(void){
       Serial.println("\nConnected.");
     }
     
-    getTemperature();
 
     Serial.print("Temperature (ºC): ");
     Serial.println(tempC);
@@ -188,9 +196,11 @@ void loop(void){
 
 
   }
+  delay(5000);
 }
 
 void getTemperature() {
+ 
   do {
     DS18B20.requestTemperatures(); 
     tempC = DS18B20.getTempCByIndex(0);
@@ -199,7 +209,25 @@ void getTemperature() {
     dtostrf(tempF, 3, 2, temperatureFString);
     delay(100);
   } while (tempC == 85.0 || tempC == (-127.0));
+
+  DeviceAddress tempDeviceAddress;
+    for (int i = 0; i < DS18B20.getDeviceCount(); i++) {
+      DS18B20.getAddress(tempDeviceAddress, i);
+      int number = sensorconfig.getSensorNumber(tempDeviceAddress);
+      if (number != -1) {
+        float tempC = DS18B20.getTempC(tempDeviceAddress);
+        Serial.print("Sensor ");
+        Serial.print(number);
+        Serial.print(" Temperature: ");
+        Serial.println(tempC);
+        Serial.print(DS18B20.getResolution(tempDeviceAddress), DEC);
+        Serial.println();
+      }
+    }
+
 }
+
+
 
 void tochka(){
   h[tick] = tempC;

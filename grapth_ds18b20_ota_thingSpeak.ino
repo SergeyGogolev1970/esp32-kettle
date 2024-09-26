@@ -8,6 +8,7 @@
 #include "ThingSpeak.h"
 #include <ESP8266mDNS.h>
 #include <ESP8266HTTPUpdateServer.h>
+#include "MyLib\SensorConfig.h"
 
 #define ONE_WIRE_BUS 2
 OneWire oneWire(ONE_WIRE_BUS);
@@ -174,16 +175,17 @@ void loop(void){
 
     // Write to ThingSpeak. There are up to 8 fields in a channel, allowing you to store up to 8 different
     // pieces of information in a channel.  Here, we write to field 1.
-    int x = ThingSpeak.writeField(myChannelNumber, 1, tempC, myWriteAPIKey);
+    //int x = ThingSpeak.writeField(myChannelNumber, 1, tempC, myWriteAPIKey);
     //uncomment if you want to get temperature in Fahrenheit
     //int x = ThingSpeak.writeField(myChannelNumber, 1, temperatureF, myWriteAPIKey);
 
-    if(x == 200){
-      Serial.println("Channel update successful.");
-    }
-    else{
-      Serial.println("Problem updating channel. HTTP error code " + String(x));
-    }
+    //if(x == 200){
+    //  Serial.println("Channel update successful.");
+    //}
+    //else{
+    //  Serial.println("Problem updating channel. HTTP error code " + String(x));
+    //}
+
 
   }
 }

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Настройка системы управления</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        select {
+            width: 290px;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        input[type="text"], input[type="number"] {
+            width: 100%;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+        }
+        .checkbox-group label {
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<h1>Настройка системы управления</h1>
+
+<form action="/submit" method="post">
+
+    <h2>Выбор сенсоров</h2>
+    <div class="form-group">
+        <label for="sensor-relay">Выбор сенсора для реле:</label>
+        <select id="sensor-relay" name="sensor-relay">
+            <option value="sensor1">Сенсор 1</option>
+            <option value="sensor2">Сенсор 2</option>
+            <!-- Добавьте другие сенсоры по необходимости -->
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="sensor-boiler">Выбор сенсора для котла:</label>
+        <select id="sensor-boiler" name="sensor-boiler">
+            <option value="sensor1">Сенсор 1</option>
+            <option value="sensor2">Сенсор 2</option>
+            <!-- Добавьте другие сенсоры по необходимости -->
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="sensor-naming">Именование сенсоров:</label>
+        <input type="text" id="sensor-naming" name="sensor-naming" placeholder="Название сенсора">
+    </div>
+
+    <h2>Режим котла</h2>
+    <div class="form-group">
+        <label for="working-sensor">Рабочий сенсор:</label>
+        <select id="working-sensor" name="working-sensor">
+            <option value="sensor1">Сенсор 1</option>
+            <option value="sensor2">Сенсор 2</option>
+            <!-- Добавьте другие сенсоры по необходимости -->
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="temp-on">Температура включения:</label>
+        <input type="number" id="temp-on" name="temp-on" placeholder="Целое число">
+    </div>
+
+    <div class="form-group">
+        <label for="temp-off">Температура выключения:</label>
+        <input type="number" id="temp-off" name="temp-off" placeholder="Целое число">
+    </div>
+
+    <div class="form-group">
+        <label for="manual-control">Ручное управление:</label>
+        <div class="checkbox-group">
+            <label><input type="radio" name="manual-control" value="yes"> Да</label>
+            <label><input type="radio" name="manual-control" value="no"> Нет</label>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="manual-mode">Ручной режим:</label>
+        <div class="checkbox-group">
+            <label><input type="radio" name="manual-mode" value="on"> ON</label>
+            <label><input type="radio" name="manual-mode" value="off"> OFF</label>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="emergency-on">Аварийное включение:</label>
+        <div class="checkbox-group">
+            <label><input type="checkbox" id="emergency-on" name="emergency-on"> Включить</label>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="control-sensor-on">Контрольный сенсор для аварийного включения:</label>
+        <select id="control-sensor-on" name="control-sensor-on">
+            <option value="sensor1">Сенсор 1</option>
+            <option value="sensor2">Сенсор 2</option>
+            <!-- Добавьте другие сенсоры по необходимости -->
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="critical-temp-on">Критичная температура для аварийного включения:</label>
+        <input type="number" id="critical-temp-on" name="critical-temp-on" placeholder="Целое число">
+    </div>
+
+    <div class="form-group">
+        <label for="emergency-off">Аварийное выключение:</label>
+        <div class="checkbox-group">
+            <label><input type="checkbox" id="emergency-off" name="emergency-off"> Выключить</label>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="control-sensor-off">Контрольный сенсор для аварийного выключения:</label>
+        <select id="control-sensor-off" name="control-sensor-off">
+            <option value="sensor1">Сенсор 1</option>
+            <option value="sensor2">Сенсор 2</option>
+            <!-- Добавьте другие сенсоры по необходимости -->
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="critical-temp-off">Критичная температура для аварийного выключения:</label>
+        <input type="number" id="critical-temp-off" name="critical-temp-off" placeholder="Целое число">
+    </div>
+
+    <h2>Режим термостата (скважина)</h2>
+    <div class="form-group">
+        <label for="working-sensor-thermostat">Рабочий сенсор:</label>
+        <select id="working-sensor-thermostat" name="working-sensor-thermostat">
+            <option value="sensor1">Сенсор 1</option>
+            <option value="sensor2">Сенсор 2</option>
+            <!-- Добавьте другие сенсоры по необходимости -->
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="manual-mode-thermostat">Ручной режим:</label>
+        <div class="checkbox-group">
+            <label><input type="radio" name="manual-mode-thermostat" value="on"> ON</label>
+            <label><input type="radio" name="manual-mode-thermostat" value="off"> OFF</label>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="radiobutton-mode">Радиобарролтон:</label>
+        <div class="checkbox-group">
+            <label><input type="radio" name="radiobutton-mode" value="temperature"> Работа по температуре</label>
+            <label><input type="radio" name="radiobutton-mode" value="timer"> Работа по таймеру</label>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label for="timer-on">Время работы в минутах:</label>
+        <input type="number" id="timer-on" name="timer-on" placeholder="Целое число">
+    </div>
+
+    <div class="form-group">
+        <label for="timer-off">Время в выключенном состоянии в минутах:</label>
+        <input type="number" id="timer-off" name="timer-off" placeholder="Целое число">
+    </div>
+
+    <div class="form-group">
+        <label for="thermostat-temp-on">Температура включения:</label>
+        <input type="number" id="thermostat-temp-on" name="thermostat-temp-on" placeholder="Целое число">
+    </div>
+
+    <div class="form-group">
+        <label for="thermostat-temp-off">Температура выключения:</label>
+        <input type="number" id="thermostat-temp-off" name="thermostat-temp-off" placeholder="Целое число">
+    </div>
+
+    <button type="submit">Сохранить настройки</button>
+
+</form>
+
+</body>
+</html>

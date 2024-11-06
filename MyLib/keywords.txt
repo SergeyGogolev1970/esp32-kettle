@@ -1,3 +1,0 @@
-SensorConfig	KEYWORD1
-getSensorNumber	KEYWORD2
-getSensorID	KEYWORD2

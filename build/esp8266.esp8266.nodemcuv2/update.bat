@@ -1,1 +1,0 @@
-curl -F "image=@grapth_ds18b20_ota_thingSpeak.ino.bin" 192.168.0.112/update

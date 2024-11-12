@@ -8,13 +8,26 @@ struct SensorDate {
   unsigned long UpdateTime;
 };
 
+struct Notification {
+  // начальная температура, с которой проверяется текущая
+  float temperature;
+  // оповещать, если температура изменилась на temp_changes 
+  float temp_changes;
+  // необходимо оповещять при изменении на temp_chages;
+  bool IsNeedNotify;
+  bool IsInit;
+  bool IsAlert = false;
+  String message = "";
+};
+
+
 class Kettle {
 public:
   /// Конструктор
   /// pin - пин управления реле
   /// adress - с какого адреса писать/читать EEPROM
   /// InversControl - "обратное" управелние - для котла ( LOW для реле - котёл включен)
-  Kettle(int pin, int adress, bool InversControl, String prefix);
+  Kettle(int pin, int adress, bool InversControl, const char* _prefix);
 
   /// чтение сохранённых данных из EEPROM
   // нужен проверочный байт, по которому будет ясно, но ещё не было сохранений
@@ -38,8 +51,10 @@ public:
     int alartOFFtemp;
     // котёл включен = true (реле выключено)
     bool status;
-    String prefix = "";
+    const char* prefix;
     String error_checkTemp = "";
+    Notification notif;
+
 
 private:
   int cntrlEEPROM;
@@ -48,6 +63,7 @@ private:
   // Инверсное управление реле
   // Для котла - должно быть true
   bool IsInversControl;
+  
 };
 
 #endif

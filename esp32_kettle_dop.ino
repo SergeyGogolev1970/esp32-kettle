@@ -2,7 +2,6 @@
 String parameterValue = "default_value";  // Переменная для хранения параметра
 
 
-
 const char* htmlForm PROGMEM = R"( 
     <style>
         body {
@@ -149,6 +148,11 @@ String Fill_params( String html, Kettle kettle) {
   return html;
 }
 
+void send_control_html() {
+  String sout = "Not realized";
+  server.send (200, "text/html", sout);  
+}
+
 
 void handleSetParameterKettle() {
   Serial.println("Kettle");
@@ -204,13 +208,49 @@ void handleSetParameter(Kettle &kettle) {
   server.send(303);
 }
 
+// вывести по запросу информацию о сенсоре / сенсорах
+void send_current_sensor_information()
+{
+  Serial.println("Get sensor info");
+  Serial.println("server.args() " + String(server.args()));
+  String sout = "";
+  if(server.args() > 0){
+    for(uint8_t i = 0; i < server.args(); i++ ){
+      if(server.argName(i) == "sensNum"){  
+        Serial.println("query for sensNum " + server.arg(i));
+      }     
+    }
+  }
+  else {
+    // обо всех
+    String htmlpage = F("<html><head><meta http-equiv='refresh' content='1000'/><meta charset='UTF-8'>\
+    <title>Sensors info</title><body>");
 
+    unsigned long currentSecond = millis()/1000;
+    sout = htmlpage;
+    int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+      for ( int i = 0; i < cnt ; i++) {  
+        //sout += "<p>Temp"+ String(Numsens[i]) + ": " + String(curTemp[i]) + "</p>";
+        String time_expire = "";
+        unsigned long shift = currentSecond - curTempUpdate[i];
+        if ( shift > 5 )
+          time_expire = "(" + String(shift) + " сек. назад)";
+        sout += "</br>"+ sensorconfig.getName(Numsens[i]) + ": " + String(curTemp[i]) + " " + time_expire;
+      }
+    sout += "</body></html>";
 
+  }
+  server.send (200, "text/html", sout);  
+}
+
+///////////////////////////////////////////////////////////////////////////
 void getTemperature() 
 { 
+  unsigned long timerStart = millis();
+
   DS18B20.requestTemperatures(); 
   tempC = DS18B20.getTempCByIndex(0);
-  delay(1000); 
+  //delay(1000); 
 
   // номера сенсоров в текущем сеансе получения данных с датчиков
   int tmpNumSens[sensCntMax];
@@ -293,7 +333,7 @@ void getTemperature()
   if ( SensDrop ) {
     Serial.println("Sensor break, reinit.");
     //SensorsInit();
-    return;
+    //return;
   }
 
   // Проверка на добавление сенсора
@@ -301,10 +341,20 @@ void getTemperature()
   if ( SensAdd ) {
     Serial.println("Sensor added, reinit.");
     //SensorsInit();
-    return;
+    //return;
   }  
+
+  unsigned long elapsedTime = millis() - timerStart;
+
+
+  //Serial.println("getTemperature work " + String(elapsedTime));
+
+
+
+
 }
 
+////////////////////////////////////////////////////////////////////////
 String GetGrafDate() {
   String trendstr = "";
   uint16_t y=0;
@@ -328,6 +378,7 @@ String GetGrafDate() {
   return trendstr;
 }
 
+////////////////////////////////////////////////////////////////////////////
 String OutTick( int k)
 {
   String trendstr="";

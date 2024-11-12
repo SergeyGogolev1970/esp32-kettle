@@ -1,7 +1,7 @@
 #include <EEPROM.h>   
 #include "Kettle.h"
 
-Kettle::Kettle( int pin, int adress, bool InversControl, String _prefix) {
+Kettle::Kettle( int pin, int adress, bool InversControl, const char* _prefix) {
   // котёл - выход теплоносителя - номер сенсора = 3;
     work_sensor.number = 0;
     tempON = 14;
@@ -11,13 +11,16 @@ Kettle::Kettle( int pin, int adress, bool InversControl, String _prefix) {
     EEPROM_StartAdress = adress;
     IsInversControl = InversControl;
     prefix = _prefix;
+    notif.temp_changes = 1;
+    notif.IsInit = false;
+    notif.IsNeedNotify = true;
 }
 
 // Реализация метода setValue
 bool Kettle::EEPROM_load() {
   int address = EEPROM_StartAdress;
 
-  Serial.println("EEPROM_load "+ prefix + " adress "+ String(address));
+  Serial.println("EEPROM_load "+ String(prefix) + " adress "+ String(address));
 
   if ( EEPROM.readByte(address) != (byte)cntrlEEPROM )
     return false;    
@@ -78,6 +81,9 @@ void Kettle::tempSave( int NumSens, float tempC){
   if ( work_sensor.number == NumSens) {
     work_sensor.temperature = tempC;
     work_sensor.UpdateTime = millis()/60000;
+    if (!notif.IsInit) 
+      notif.temperature = tempC;
+      notif.IsInit = true;
   }
 }
 
@@ -91,30 +97,55 @@ void Kettle::checkTemp() {
   // коли пока нет аварийных сенсоров!!
 
   bool IsError = false;
+  String mesError = "";
   if ( work_sensor.number == 0 ) {
-    error_checkTemp = "</br><span style=\"color:red;\">" + prefix + " Рабочий сенсор не определён. Включаем!!</span>";
+    mesError = "Рабочий сенсор не определён. Включаем";
+    error_checkTemp = "</br><span style=\"color:red;\">" + String(prefix) + " " + mesError + "!!</span>";
     IsError = true;    
   }
   else {
     long diff = millis()/60000 - work_sensor.UpdateTime;
     if ( diff > 1) {    
-      error_checkTemp = "</br><span style=\"color:red;\">" + prefix + " Значение рабочего сенсора не обновлялось уже "+ String(diff) + " минут. Включаем!!</span>";
+      mesError = " Значение рабочего сенсора не обновлялось уже "+ String(diff) + " минут. Включаем";
+      error_checkTemp = "</br><span style=\"color:red;\">" + String(prefix) + mesError + "!!</span>";
       IsError = true;
     }
   }
   if ( IsError ) {
+    notif.IsAlert = true;
+    notif.message = mesError;
     ON();
     return;
   }
 
   if ( work_sensor.temperature < tempON && ! status) {
-    Serial.println("\nВключили tempON "+ prefix + " " + String (tempON));
+    notif.IsAlert = true;
+    mesError = "Включили "+ String(prefix) + " tempON =" + String (tempON);
+    notif.message = mesError;
+    Serial.println("\n" + mesError );
     ON();
   }
   if ( work_sensor.temperature > tempOFF && status) {    
-    Serial.println("\nОТключили tempOFF "+ prefix + " " + String (tempOFF));
+    notif.IsAlert = true;
+    mesError = "Выключили "+ String(prefix) + " tempOFF =" + String (tempOFF);
+    notif.message = mesError;
+    Serial.println("\n" + mesError );
     OFF();
   }
   error_checkTemp = "";
+
+  if (notif.IsNeedNotify && notif.IsInit) 
+  {
+    float differ =  work_sensor.temperature - notif.temperature;
+
+    if ( abs(differ) > notif.temp_changes ) {
+      Serial.println("\nTemperature notify");
+      notif.temperature= work_sensor.temperature;
+      notif.IsAlert = true;
+    }
+
+  }
+
+
 
 }

@@ -2,14 +2,24 @@
   To upload through terminal you can use: curl -F "image=@firmware.bin" esp8266-webupdate.local/update
 */
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <WebServer.h>
 #include <time.h>
 #include <DallasTemperature.h>
 #include "ThingSpeak.h"
 #include <HTTPUpdateServer.h>
 #include "SensorConfig.h"
-#include <EEPROM.h>                                                                     //
+#include <EEPROM.h>
+#include <UniversalTelegramBot.h>   // Universal Telegram Bot Library written by Brian Lough: https://github.com/witnessmenow/Universal-Arduino-Telegram-Bot
+#include <ArduinoJson.h>
 
+// Initialize Telegram BOT
+  #define BOTtoken "7414464907:AAEl2TplBE-VeNuGNt1MkD7Jn3M6OQJQUoM"  // your Bot Token (Get from Botfather)
+
+  // Use @myidbot to find out the chat ID of an individual or a group
+  // Also note that you need to click "start" on a bot before it can
+  // message you
+  #define CHAT_ID "1256594115"
 
 #define PIN_STROBE 13
 #define PIN_CNTRL 14  //безконтрольно
@@ -36,10 +46,14 @@ IPAddress subnet(255,255,255,0);
 WebServer server(80);
 HTTPUpdateServer httpUpdater;
 
-WiFiClient  client;
+WiFiClientSecure  client;
+bool WiFiIsOk = false;
 
 
-const uint16_t lengt=500; //max kol tochek trenda
+// кол-во точек на графике
+#define LENGTH_SERIES 500
+
+const uint16_t lengt=LENGTH_SERIES; //max kol tochek trenda
 const uint16_t sensCntMax = 7;
 int sensCnt=0;
 int tick=-1;
@@ -65,24 +79,24 @@ int CntFaultSensor = 0;
 
 
 // ThingSpeak
-
-unsigned long myChannelNumber = 1;  // 2644411
-//const char * myWriteAPIKey = "X8T6T18LVRASJHTI";
-const char *myWriteAPIKey[] = {"X8T6T18LVRASJHTI", "UJD29EZ4CHS3KWFW", "7NB70N9ZLZ4T5Q6I"};
-// отправлять данные не чаще 1 раза в 15 секунд
-const int PeriodSendRequest = 16;
-// успешно или нет отправлены данные для каждого сенсора
-// 200 - успешно
-int SendRequestResult[sensCntMax];
-// Пришло время передавать данные сенсоров
-bool IsNeedSendRequest = false;
-// Момент времени сеанса связи
-unsigned long SendRequestPrevMillis = 0;
-// интервал для получения точки на графике и отправки данных в ThingSpeak
-long interval = 300000; 
-unsigned long previousMillis = 0;
-// глобальное разрешение на оптравку данных
-bool IsCanSendThing = true;
+//
+  unsigned long myChannelNumber = 1;  // 2644411
+  //const char * myWriteAPIKey = "X8T6T18LVRASJHTI";
+  const char *myWriteAPIKey[] = {"X8T6T18LVRASJHTI", "UJD29EZ4CHS3KWFW", "7NB70N9ZLZ4T5Q6I"};
+  // отправлять данные не чаще 1 раза в 15 секунд
+  const int PeriodSendRequest = 16;
+  // успешно или нет отправлены данные для каждого сенсора
+  // 200 - успешно
+  int SendRequestResult[sensCntMax];
+  // Пришло время передавать данные сенсоров
+  bool IsNeedSendRequest = false;
+  // Момент времени сеанса связи
+  unsigned long SendRequestPrevMillis = 0;
+  // интервал для получения точки на графике и отправки данных в ThingSpeak
+  long interval = 300000; 
+  unsigned long previousMillis = 0;
+  // глобальное разрешение на оптравку данных
+  bool IsCanSendThing = true;
 
 //DeviceAddress dopsens[5];
 
@@ -92,25 +106,47 @@ int curIpInt = 0;
 int workIp = 206;
 bool IsWorkModule = true;
 
+SensorConfig sensorconfig;
+// телеграмм 
+//
+  UniversalTelegramBot bot(BOTtoken, client);
+  // Checks for new messages every 1 second.
+  int botRequestDelay = 1000;
+  unsigned long lastTimeBotRan;
+  bool IsTelegramBotAvailable = false;
+
+  const int ledPin = 2;
+  bool ledState = LOW;
+
+
+// Когда происходит перезапуск ESP-ки
+  // адрес EEPROM для записи
+  uint16_t WresetAdress = 500;
+  // контрольная точка
+  uint16_t WresetCntrl = 0;
+
 
 #include "global.h"
 #include "P_script.h"
 #include "P_style.h"
 #include "P_general.h"
-#include <Kettle.h>
+#include "Kettle.h"
 
-SensorConfig sensorconfig;
 
 //сколько памяти свободно
 int freeHeap=0;
 
-Kettle kettle(PIN_KETTLE, 0, true, "Kettle");
-Kettle well(PIN_RELE, 100, false, "Well");
+const char* kettle_prefix = "Kettle";
+const char* well_prefix = "Well";
+
+Kettle kettle(PIN_KETTLE, 0, true, kettle_prefix);
+Kettle well(PIN_RELE, 100, false, well_prefix);
 
 // строб для WDT
 TaskHandle_t Task1;
 //TaskHandle_t Task2;
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void handleRoot() {
   String trendstr;
   
@@ -157,9 +193,9 @@ void handleRoot() {
     </script>\
   </head>\
   <body>");
-  trendstr += "<div id='plate'>ESP32S2 Dev Moduleeeeeeee/div>";
+  trendstr += F("<div id='plate'>ESP32S2 Dev Modul<a href=\"http://192.168.0.175\">e<a href=\"http://192.168.0.202\">e</a><a href=\"http://192.168.0.203\">e</a><a href=\"http://192.168.0.204\">e</a><a href=\"http://192.168.0.205\">e</a><a href=\"http://192.168.0.206\">e<a href=\"/control\" style=\"color:brown\">e</a></div>");
 
-  trendstr += Print_html(); 
+  //trendstr += Print_html(); 
 
   trendstr += showTemp();
   //trendstr += "<div id='update'><a href='\\update'>update</a></div>";
@@ -169,8 +205,25 @@ void handleRoot() {
   server.send ( 200, F("text/html; charset=utf-8"), trendstr );
 }
 
+///////////////////////////////
+void bot_sendMessage( char* param1, StringSumHelper param2, char* param3){
+  if ( IsTelegramBotAvailable && WiFiIsOk)
+    bot.sendMessage( param1, param2, param3);
+}
 
+//////////////////////////////
+// отслеживаем выполнение промежуточных точек, для определения проблемного кода
+void CntrlPointSave( int CPoint) {
+  EEPROM.writeInt( WresetAdress, CPoint);
+}
 
+/////////////////////////////
+int CntrlPointRead( ) {
+  int cntrlP = EEPROM.readInt( WresetAdress);
+  bot_sendMessage( CHAT_ID, "Control point = " + String(cntrlP), "");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 String showTemp() {
    String sout;
    unsigned long currentSecond = millis()/1000;
@@ -198,24 +251,28 @@ String showTemp() {
 }
 
 
+/////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////
 void setup(void){
+
+  pinMode(ledPin, OUTPUT);
+  digitalWrite(ledPin, ledState);
 
   pinMode( PIN_STROBE, OUTPUT);
   pinMode( PIN_RELE, OUTPUT);
   pinMode( PIN_KETTLE, OUTPUT);
   pinMode( PIN_CNTRL, INPUT);
   digitalWrite( PIN_RELE, LOW); // low - отключено и розетка на NO
-    // пин PIN_KETTLE подключен к IN реле и если WDT жив, WDT подаёт низкий (открытый коллектор) на пин реле COM
+  // пин PIN_KETTLE подключен к IN реле и если WDT жив, WDT подаёт низкий (открытый коллектор) на пин реле COM
   // котёл подключен к реле к NC - нормально-замкнутым контактам
-  // чтобы включить реле, надо PIN_KETTLE установить в HIGH.
+  // чтобы включить котёл, надо PIN_KETTLE установить в LOW.
   // включенное реле - отключенный котёл.
-  // LOW - для реле котла - это значит отключено реле
   digitalWrite( PIN_KETTLE, LOW);  
 
-  EEPROM.begin(512);
-  
-
   Serial.begin(115200); 
+  EEPROM.begin(512);
+
+  delay(2000);
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
@@ -224,34 +281,45 @@ void setup(void){
   configTime(4*3600, 0, "pool.ntp.org", "time.nist.gov"); //NTP sayti dlia schitivaniya vremeni
 
   Serial.println("");
+
   // Wait for connection
-  while (WiFi.status() != WL_CONNECTED) {
+  int attemptConnect = 0;
+  int MaxAttemptConnect = 10;
+  while (WiFi.status() != WL_CONNECTED && attemptConnect++ < MaxAttemptConnect) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("");
-  Serial.print("Connected to ");
-  Serial.println(ssid);
-  Serial.print("IP address: ");
-  IPAddress localIP = WiFi.localIP();
-  curIp= localIP.toString();
-  curIpInt = localIP[3];
-  Serial.println(curIp);
-  Serial.println("HTTP server started");
+  WiFiIsOk = ( WiFi.status() == WL_CONNECTED );
+  if ( ! WiFiIsOk) 
+    Serial.println("WiFi is _NOT_ available, but I'm working anyway.");
+  else {
+    Serial.println("");
+    Serial.print("Connected to ");
+    Serial.println(ssid);
+    Serial.print("IP address: ");
+    IPAddress localIP = WiFi.localIP();
+    curIp= localIP.toString();
+    curIpInt = localIP[3];
+    Serial.println(curIp);
+    Serial.println("HTTP server started");
+  }
   IsWorkModule = (curIpInt == workIp );
-  if ( IsWorkModule ) 
-    Serial.println("Рабочий модуль");
+  if ( IsWorkModule || ! WiFiIsOk) {
+    Serial.println("Рабочий модуль");    
+    IsTelegramBotAvailable = true;    
+    IsCanSendThing = true;
+  }
   else 
   {
     Serial.println("Тестовый модуль");
     IsCanSendThing = false;
     interval = 10000;
+    IsTelegramBotAvailable = true;
   }
   
   
   SensorsInit();
 
-  delay(2000);
   //tochka();
   ThingSpeak.begin(client);  // Initialize ThingSpeak
 
@@ -270,13 +338,17 @@ void setup(void){
   server.on("/", handleRoot);
   server.on("/set_kettle", handleSetParameterKettle);
   server.on("/set_well", handleSetParameterWell);
-  server.on("/general.html", send_general_html);                                        //
-  server.on("/style.css", [](){Serial.println("style.css"); server.send_P ( 200, "text/plain", PAGE_Style_css);});  //
-  server.on("/microajax.js", [](){Serial.println("microajax.js"); server.send_P ( 200, "text/plain", PAGE_microajax_js);});  //
-  server.on("/admin/generalvalues", send_general_configuration_values_html);            //
-
+  server.on("/general.html", send_general_html); 
+  server.on("/style.css", [](){Serial.println("style.css"); server.send_P ( 200, "text/plain", PAGE_Style_css);});
+  server.on("/microajax.js", [](){Serial.println("microajax.js"); server.send_P ( 200, "text/plain", PAGE_microajax_js);});
+  server.on("/admin/generalvalues", send_general_configuration_values_html); 
+  server.on("/get_temp", send_current_sensor_information); 
+  server.on("/control", send_control_html); 
+  server.on("/graf", HTTP_GET, handleGrafHtml);
+  server.on("/graf/data", HTTP_GET, handleGrafData);
 
   server.begin();
+  //server.setTimeout(10000);
  
   //Serial.printf("HTTPUpdateServer ready! Open http://%s.local/update in your browser\n", host);
   
@@ -300,14 +372,19 @@ void setup(void){
   // loop start работают на ядре 1
   // wifi - на ядре 0
 
+  client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
 
+  bot_sendMessage(CHAT_ID, "I am ready!!!!!  " + curIp, "");
+  //CntrlPointRead( );
 
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 const TickType_t xDelay = (100 / portTICK_PERIOD_MS);  // portTICK_PERIOD_MS - где-то 1 ms
-//xDelay = (1000 / portTICK_PERIOD_MS);   // 1 sec
+//xDelay = (1000 / portTICK_PERIOD_MS);   //  - пауза в 1 sec
 
+uint64_t counterTickStrobe = 0;
 
 void Task1code( void * parameter) {
   for(;;) {
@@ -315,10 +392,12 @@ void Task1code( void * parameter) {
       vTaskDelay(xDelay); 
       digitalWrite( PIN_STROBE, LOW); 
       vTaskDelay(xDelay); 
+      counterTickStrobe++;
   }
 }
 
 
+//////////////////////////////////////////////////////////////////////////////////////
 void SensorsInit() {  
   DS18B20.begin(); // по умолчанию разрешение датчика – 9-битное;
   DS18B20.setResolution( 10);
@@ -335,39 +414,74 @@ void SensorsInit() {
 }
 
 
+//////////////////////////////////////////////////////////////////////////////////
 void loop(void){
   server.handleClient();  
-  getTemperature();  
-  unsigned long currentMillis = millis();
-  if (currentMillis - previousMillis >= interval) {
-    previousMillis = currentMillis;
-    
-    // Connect or reconnect to WiFi
-    if(WiFi.status() != WL_CONNECTED){
-      Serial.print("Attempting to connect");
-      while(WiFi.status() != WL_CONNECTED){
-        WiFi.begin(ssid, password); 
-        delay(5000);     
-      } 
-      Serial.println("\nConnected.");
-    }
-    tochka();
-    IsNeedSendRequest= true;
-    int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
-    for (int i = 0; i < cnt; i++) {
-      SendRequestResult[i]= -1;
-    }
-    kettle.checkTemp();
-    well.checkTemp();
-  } 
+  
+  //getTemperature();  
+  if (true) {
 
-  if ( IsCanSendThing )
-    SendThingSpeakData();
+    unsigned long currentMillis = millis();
+    if (currentMillis - previousMillis >= interval) {
+      previousMillis = currentMillis;
+      
+      // Connect or reconnect to WiFi
+      int attemptConnect = 0;
+      int MaxAttemptConnect = 10;
+      if(WiFi.status() != WL_CONNECTED){
+        Serial.print("Attempting to connect");
+        while(WiFi.status() != WL_CONNECTED && attemptConnect++ < MaxAttemptConnect ){
+          Serial.println("\nWiFi reconnect.");
+          WiFi.begin(ssid, password); 
+          delay(5000);     
+        } 
+        Serial.println("\nConnected.");
+        WiFiIsOk = ( WiFi.status() == WL_CONNECTED );
+      }
+      tochka();
+      IsNeedSendRequest= true;
+      int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+      for (int i = 0; i < cnt; i++) {
+        SendRequestResult[i]= -1;
+      }
+      kettle.checkTemp();
+      well.checkTemp();
 
-  delay(1000);
+      if ( kettle.notif.IsAlert) 
+      {
+        kettle.notif.IsAlert = false;
+        String mess = sensorconfig.getName(kettle.work_sensor.number)+" "+String(kettle.work_sensor.temperature) + "\n";
+        mess += kettle.notif.message;
+        kettle.notif.message = "";
+        bot_sendMessage(CHAT_ID, mess, "");
+      }
+
+      //Serial.print("Strobe ");
+      //Serial.println(millis()/counterTickStrobe);
+
+      //bot.sendMessage(CHAT_ID, "welcome", "");
+    } 
+
+    if ( IsCanSendThing && WiFiIsOk )
+      SendThingSpeakData();
+
+    delay(100);
+
+    if (millis() > lastTimeBotRan + botRequestDelay && IsTelegramBotAvailable && WiFiIsOk)  {
+      int numNewMessages = bot.getUpdates(bot.last_message_received + 1);
+
+      while(numNewMessages) {
+        Serial.println("got response");
+        handleNewMessages(numNewMessages);
+        numNewMessages = bot.getUpdates(bot.last_message_received + 1);
+      }
+      lastTimeBotRan = millis();
+    }
+  }
+
 }
 
-
+///////////////////////////////////////////////////////////////////////////////////////////////
 void SendThingSpeakData() {
   // Отпрвлять мона лишь раз в 15 секунд.
   if ( IsNeedSendRequest) {    
@@ -403,7 +517,7 @@ void SendThingSpeakData() {
   }
 }
 
-
+/////////////////////////////////////////////////////////////////////////////////
 void printAddress(DeviceAddress deviceAddress)
 {
   for (uint8_t i = 0; i < 8; i++)

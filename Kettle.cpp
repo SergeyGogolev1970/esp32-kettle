@@ -14,6 +14,7 @@ Kettle::Kettle( int pin, int adress, bool InversControl, const char* _prefix) {
     notif.temp_changes = 1;
     notif.IsInit = false;
     notif.IsNeedNotify = true;
+    notif.event = Event::NotEvent;
 }
 
 // Реализация метода setValue
@@ -87,6 +88,15 @@ void Kettle::tempSave( int NumSens, float tempC){
   }
 }
 
+void Kettle::SetWorkSensor( int numsens ) {
+  work_sensor.number= numsens;
+}
+
+void Kettle::SetEvent( Event event) {
+  notif.IsAlert = true;
+  notif.event = event;  
+}
+
 void Kettle::checkTemp() {
   // Serial.println("\ncheckTemp for " + prefix);
   // Serial.println("sensor temperature =  " + String( work_sensor.temperature));
@@ -96,56 +106,44 @@ void Kettle::checkTemp() {
   // если сенсор отвалился, и давно, что делать? в аварийной ситуации
   // коли пока нет аварийных сенсоров!!
 
-  bool IsError = false;
   String mesError = "";
-  if ( work_sensor.number == 0 ) {
-    mesError = "Рабочий сенсор не определён. Включаем";
-    error_checkTemp = "</br><span style=\"color:red;\">" + String(prefix) + " " + mesError + "!!</span>";
-    IsError = true;    
+  if ( work_sensor.number == 0 ) {  
+    SetEvent( Event::NotWorkSensorDefined);
+    ON();
+    return;
   }
   else {
     long diff = millis()/60000 - work_sensor.UpdateTime;
     if ( diff > 1) {    
-      mesError = " Значение рабочего сенсора не обновлялось уже "+ String(diff) + " минут. Включаем";
-      error_checkTemp = "</br><span style=\"color:red;\">" + String(prefix) + mesError + "!!</span>";
-      IsError = true;
+      SetEvent( Event::MoreTimeUpdate);
+      ON();
+      return;
     }
   }
-  if ( IsError ) {
-    notif.IsAlert = true;
-    notif.message = mesError;
-    ON();
-    return;
-  }
+  SetEvent( Event::NotEvent);
 
   if ( work_sensor.temperature < tempON && ! status) {
-    notif.IsAlert = true;
-    mesError = "Включили "+ String(prefix) + " tempON =" + String (tempON);
-    notif.message = mesError;
-    Serial.println("\n" + mesError );
+    SetEvent( Event::ON);
     ON();
   }
   if ( work_sensor.temperature > tempOFF && status) {    
-    notif.IsAlert = true;
-    mesError = "Выключили "+ String(prefix) + " tempOFF =" + String (tempOFF);
-    notif.message = mesError;
-    Serial.println("\n" + mesError );
+    SetEvent( Event::OFF);
     OFF();
   }
-  error_checkTemp = "";
 
   if (notif.IsNeedNotify && notif.IsInit) 
   {
     float differ =  work_sensor.temperature - notif.temperature;
-
-    if ( abs(differ) > notif.temp_changes ) {
-      Serial.println("\nTemperature notify");
+    if ( abs(differ) >= notif.temp_changes ) {
       notif.temperature= work_sensor.temperature;
-      notif.IsAlert = true;
+      Serial.println("\nTemperature notify");
+      SetEvent( Event::TempNotify);
+      
+        // String mess = sensorconfig.getName(work_sensor.number)+" "+String(work_sensor.temperature) + "\n";
+        // mess += notif.message;
+        // notif.message = "";
+        // bot_sendMessage(CHAT_ID, mess, "");
     }
 
   }
-
-
-
 }

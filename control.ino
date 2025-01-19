@@ -1,45 +1,81 @@
 
-int tempint = 0;
+// Пример данных для формы
+String sensorValue = "42";
+String statusValue = "ON";
 
-void Ftemp() {
+const char PAGE_Control[] PROGMEM =  R"=====(
+<html><head><script>
+function getParams() {
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', '/control/getParams', true);
+  xhr.onreadystatechange = function() {
+    if (xhr.readyState == 4 && xhr.status == 200) {
+      var params = JSON.parse(xhr.responseText);
+      document.getElementById('sensorValue').value = params.sensorValue;
+      document.getElementById('statusValue').value = params.statusValue;
+    }
+  };
+  xhr.send();
+}
+function setParams() {
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', '/control/setParams', true);
+  xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.onreadystatechange = function() {
+    if (xhr.readyState == 4 && xhr.status == 200) {
+      //alert('Params updated successfully');
+      }
+    };
+  var params = {
+    sensorValue: document.getElementById('sensorValue').value,
+    statusValue: document.getElementById('statusValue').value
+    };
+  xhr.send(JSON.stringify(params));
+}
+</script></head><body onload='getParams();'>
+<form>
+<label for='sensorValue'>Sensor Value:</label>
+<input type='text' id='sensorValue' name='sensorValue'><br>
+<label for='statusValue'>Status:</label>
+<input type='text' id='statusValue' name='statusValue'><br>
+<button type='button' onclick='setParams();'>Set Params</button>
+</form>
+</body></html>
+)=====";
 
+
+void send_control_html() {
+    server.send(200, "text/html", PAGE_Control);
 }
 
-class Person {
-private:
-    // Свойства класса
-    String name;
-    int age;
+void handleGetParams() {
+    StaticJsonDocument<200> jsonDoc;
+    jsonDoc["sensorValue"] = sensorValue;
+    jsonDoc["statusValue"] = statusValue;
 
-public:
-    // Конструктор по умолчанию
-    Person() : name(""), age(0) {}
+    String jsonResponse;
+    serializeJson(jsonDoc, jsonResponse);
 
-    // Конструктор с параметрами
-    Person(const String& name, int age) : name(name), age(age) {}
+    server.send(200, "application/json", jsonResponse);
+}
 
-    // Методы для установки и получения имени
-    void setName(const String& name) {
-        this->name = name;
+
+void handleSetParams() {
+    if (server.hasArg("plain")) {
+        String jsonBody = server.arg("plain");
+        StaticJsonDocument<200> jsonDoc;
+        DeserializationError error = deserializeJson(jsonDoc, jsonBody);
+
+        if (error) {
+            server.send(400, "text/plain", "Invalid JSON");
+            return;
+        }
+
+        sensorValue = jsonDoc["sensorValue"].as<String>();
+        statusValue = jsonDoc["statusValue"].as<String>();
+
+        server.send(200, "text/plain", "Params updated");
+    } else {
+        server.send(400, "text/plain", "No JSON body");
     }
-
-    String getName() const {
-        return name;
-    }
-
-    // Методы для установки и получения возраста
-    void setAge(int age) {
-        this->age = age;
-    }
-
-    int getAge() const {
-      Ftemp();
-      tempint = 1;
-        return age;
-    }
-
-    // Метод для вывода информации о человеке
-    void displayInfo() const {
-        Serial.print( "Name: "); 
-    }
-};
+}

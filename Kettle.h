@@ -1,6 +1,59 @@
 #ifndef KETTLE_H
 #define KETTLE_H
 
+class MyString {
+private:
+    char text[200]; // Массив символов для хранения строки
+
+public:
+    // Конструктор по умолчанию
+    MyString() {
+      text[0] = '\0';    
+    } 
+
+    MyString(const char* newText) {
+        strncpy(text, newText, sizeof(text)); // Копируем новую строку в массив text
+    }
+
+    void setString(const char* newText) {
+        strncpy(text, newText, sizeof(text)); // Копируем новую строку в массив text
+    }
+
+    const char* getString() {
+        return text; // Возвращаем указатель на массив text
+    }
+
+    operator String() const {
+        return String(text); // Преобразование MyString в String
+    }
+
+    MyString& operator=(const char* newText) {
+        setString(newText); // Перегруженный оператор присваивания для MyString
+        return *this;
+    }
+
+    MyString& operator=(const String& str) {
+        str.toCharArray(text, sizeof(text)); // Копируем строку из объекта String в массив text
+        return *this;
+    }
+    
+    MyString operator+(const MyString& other) const {
+        MyString result;
+        snprintf(result.text, sizeof(result.text), "%s%s", text, other.text);
+        return result;
+    }
+};
+
+
+enum class Event {
+  NotEvent,
+  NotWorkSensorDefined,
+  MoreTimeUpdate, 
+  ON,
+  OFF,
+  TempNotify
+};
+
 struct SensorDate {
   int number;
   float temperature;
@@ -17,7 +70,8 @@ struct Notification {
   bool IsNeedNotify;
   bool IsInit;
   bool IsAlert = false;
-  String message = "";
+  //String message = "";
+  Event event;
 };
 
 
@@ -38,6 +92,8 @@ public:
   bool readStatus();
   void tempSave( int NumSens, float tempC);
   void checkTemp();
+  void SetWorkSensor( int numsens );
+  void SetEvent( Event event) ;
 
     // Публичные свойства
     SensorDate work_sensor;    
@@ -52,7 +108,7 @@ public:
     // котёл включен = true (реле выключено)
     bool status;
     const char* prefix;
-    String error_checkTemp = "";
+    //String error_checkTemp = "";
     Notification notif;
 
 

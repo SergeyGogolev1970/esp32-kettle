@@ -15,16 +15,18 @@ void handleNewMessages(int numNewMessages) {
     String text = bot.messages[i].text;
     Serial.println(text);
 
-    String from_name = bot.messages[i].from_name;
+    String from_name = bot.messages[i].from_name;    
 
     if (text == "/start") {
       String welcome = "Ну здарова, " + from_name + ", как дела.\n";
+      welcome += "I am " + curIp + "\n";
       welcome += "Use the following commands to control your outputs.\n\n";
       welcome += "/kettle_on to turn kettle ON \n";
       welcome += "/kettle_off to turn kettle OFF \n";
       welcome += "/well_on to turn well ON \n";
       welcome += "/well_off to turn well OFF \n";
       welcome += "/state to request current secsors state \n";
+      welcome += "/thingspeak \n";
       bot.sendMessage(chat_id, welcome, "");
     }
 
@@ -39,7 +41,7 @@ void handleNewMessages(int numNewMessages) {
     if (text == "/kettle_on") bot.sendMessage(chat_id, "Not realized", "");
     if (text == "/kettle_off") bot.sendMessage(chat_id, "Not realized", "");
 
-    if (text == "/reset") {
+    if (text == "/reset" + String(curIpInt)) {
       // counterTickStrobe - прибавляет на 5 за 1 сек.
       if ( counterTickStrobe < 1500 ) {
         bot.sendMessage(chat_id, "I can Restart only through 5 minits after start!!!!!", "");
@@ -48,7 +50,7 @@ void handleNewMessages(int numNewMessages) {
       else {
         bot.sendMessage(chat_id, "Can Restarted!!!!!", "");
         bot.sendMessage(chat_id, String(millis()) + " millis", "");
-        ESP.restart();
+        //ESP.restart();
       }
     }
     

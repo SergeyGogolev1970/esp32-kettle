@@ -1,0 +1,109 @@
+void getTemperature() 
+{ 
+  unsigned long timerStart = millis();
+
+  if ( sr.IsNewCycle ) {
+    DS18B20.requestTemperatures(); 
+    sr.millisRequest = millis();
+    sr.i_sensor = 0;
+    return;
+  }
+  //tempC = DS18B20.getTempCByIndex(0);
+  //delay(1000); 
+
+  // номера сенсоров в текущем сеансе получения данных с датчиков
+  int tmpNumSens[sensCntMax];
+  DeviceAddress tempDeviceAddress;
+  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+  bool SensAdd = false;
+
+    for (int i = 0; i < cnt; i++) {
+      DS18B20.getAddress(tempDeviceAddress, i);
+      int number = sensorconfig.getSensorNumber(tempDeviceAddress);
+      if (number != -1) {   
+
+        // Serial.print("Sensor ");
+        // Serial.print(number);
+
+        float tempC = DS18B20.getTempC(tempDeviceAddress);
+        if  (tempC == 85.0 || tempC == (-127.0)){
+          Serial.println(" ERROR read data");
+          continue;
+        }
+        // индекс сенсора - определить индекс сенсора, чтобы в нужное место записать данные
+        int indSens = -1;
+        int indEmptySens = -1;
+        for (int j = 0 ; j < sensCntMax; j++) 
+        {
+          if ( Numsens[j] == number)
+          {
+            indSens = j;
+            break;
+          }
+          else {
+            if ( Numsens[j] == 0) {
+              Numsens[j] = number;
+              indSens = j;
+              break;
+            }
+          }
+        }        
+        if (indSens == -1) {
+          SensorsOverflow = true;
+          Serial.printf("Max amount sensors only %d\n", sensCntMax);
+        }
+        else {
+          curTemp[indSens]= tempC;
+          curTempUpdate[indSens] = millis()/1000;
+          kettle.tempSave(Numsens[indSens], tempC);
+          well.tempSave(Numsens[indSens], tempC);
+        }    
+        // Serial.print(" Temperature: ");
+        // Serial.print(tempC);
+        // Serial.print(" Index in array = ");
+        // Serial.print(indSens);
+        // Serial.println();
+        tmpNumSens[i]= number;
+        if (indSens >= cnt)
+          SensAdd = true;
+      }
+      else {
+        Serial.println();  
+        printAddress(tempDeviceAddress);
+        Serial.println();  
+      }
+    }
+  Serial.print("-");  
+  //Serial.println();
+
+  // Проверка на отвал сенсора
+  // если сенсор отвалился, то какой-то из оставшихся будет в выборке повторяться
+  bool SensDrop= false;
+  for (int i = 0; i < cnt; i++) {
+    for (int k = i+1; k < cnt; k++) {
+      if ( tmpNumSens[i] == tmpNumSens[k]) {
+        SensDrop = true;
+        CntFaultSensor++;
+        parameterValue = "Отвалов сенсора "+ String(CntFaultSensor);
+        break;
+      }
+    } 
+  }
+  if ( SensDrop ) {
+    Serial.println("Sensor break, reinit.");
+    //SensorsInit();
+    //return;
+  }
+
+  // Проверка на добавление сенсора
+  // Масимальный номер индекса для таблицы сенсоров может превышать количество сенсоров
+  if ( SensAdd ) {
+    Serial.println("Sensor added, reinit.");
+    //SensorsInit();
+    //return;
+  }  
+
+  //unsigned long elapsedTime = millis() - timerStart;
+  //Serial.println("getTemperature work " + String(elapsedTime));
+
+}

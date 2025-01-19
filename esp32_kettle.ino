@@ -2,6 +2,7 @@
   To upload through terminal you can use: curl -F "image=@firmware.bin" esp8266-webupdate.local/update
 */
 #include <WiFi.h>
+#include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include <WebServer.h>
 #include <time.h>
@@ -47,6 +48,7 @@ WebServer server(80);
 HTTPUpdateServer httpUpdater;
 
 WiFiClientSecure  client;
+WiFiClient  clientUnSecur;
 bool WiFiIsOk = false;
 
 
@@ -92,9 +94,9 @@ int CntFaultSensor = 0;
   bool IsNeedSendRequest = false;
   // Момент времени сеанса связи
   unsigned long SendRequestPrevMillis = 0;
-  // интервал для получения точки на графике и отправки данных в ThingSpeak
-  long interval = 300000; 
-  unsigned long previousMillis = 0;
+  // интервал для получения точки на графике и отправки данных в ThingSpeak  
+  long interval = 300000;   
+  unsigned long previousMillis = millis();
   // глобальное разрешение на оптравку данных
   bool IsCanSendThing = true;
 
@@ -115,9 +117,6 @@ SensorConfig sensorconfig;
   unsigned long lastTimeBotRan;
   bool IsTelegramBotAvailable = false;
 
-  const int ledPin = 2;
-  bool ledState = LOW;
-
 
 // Когда происходит перезапуск ESP-ки
   // адрес EEPROM для записи
@@ -127,10 +126,17 @@ SensorConfig sensorconfig;
 
 
 #include "global.h"
-#include "P_script.h"
-#include "P_style.h"
-#include "P_general.h"
+//#include "P_script.h"
+//#include "P_style.h"
+//#include "P_general.h"
+
 #include "Kettle.h"
+
+///////////////////////////////
+void bot_sendMessage( char* param1, StringSumHelper param2, char* param3){
+  if ( IsTelegramBotAvailable && WiFiIsOk)
+    bot.sendMessage( param1, param2, param3);
+}
 
 
 //сколько памяти свободно
@@ -138,6 +144,8 @@ int freeHeap=0;
 
 const char* kettle_prefix = "Kettle";
 const char* well_prefix = "Well";
+char kettle_alert[300] = "\0";
+char well_alert[300] = "\0";
 
 Kettle kettle(PIN_KETTLE, 0, true, kettle_prefix);
 Kettle well(PIN_RELE, 100, false, well_prefix);
@@ -146,70 +154,99 @@ Kettle well(PIN_RELE, 100, false, well_prefix);
 TaskHandle_t Task1;
 //TaskHandle_t Task2;
 
+
+long SizeHtmlHandleRoot = 0;
+
+
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void handleRoot() {
   String trendstr;
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.sendHeader("Transfer-Encoding", "chunked");
+  server.send(200, "text/html", "");
   
-  trendstr = F("<html>\
-  <head>\
-    <script type='text/javascript' src='https://www.gstatic.com/charts/loader.js'></script>\
-    <meta http-equiv='refresh' content='1000'/>\
-    <meta charset='UTF-8'>\
-    <title>Daily temperature</title>\
-    <script type='text/javascript'>\
-      google.charts.load('current', {'packages':['corechart']});\
-      google.charts.setOnLoadCallback(drawChart);\
-\
-      function drawChart() {\
-        var data = new google.visualization.DataTable();\
-      data.addColumn('datetime', 'Time');");
+  //<meta http-equiv='refresh' content='1000'/>
+  server.sendContent("<!doctype html><html><head><meta charset='UTF-8'><title>Daily temperature</title>");  
+  if (wtm_tick >= 0) {
+    trendstr = F("<script type='text/javascript' src='https://www.gstatic.com/charts/loader.js'></script>\  
+      <script type='text/javascript'>\
+        google.charts.load('current', {'packages':['corechart']});\
+        google.charts.setOnLoadCallback(drawChart);\
+  \
+        function drawChart() {\
+          var data = new google.visualization.DataTable();\
+        data.addColumn('datetime', 'Time');");
 
-  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
-  for ( int i = 0; i < cnt ; i++) {  
-    trendstr += "data.addColumn('number', '" + sensorconfig.getName(Numsens[i]) +", C');";
-  }
-  trendstr += "data.addRows(["; 
+    int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+    for ( int i = 0; i < cnt ; i++) {  
+      trendstr += "data.addColumn('number', '" + sensorconfig.getName(Numsens[i]) +", C');";
+    }
+    trendstr += "data.addRows(["; 
 
-  trendstr += GetGrafDate();
- 
-      trendstr += F("]);\
-\
-        var options = {width: '100%',\
-          title: 'Home temp & thingSpeak',\
-          curveType: 'function',\
-          legend: { position: 'bottom' },\
-          hAxis: {format: 'dd.MM.yy HH:mm',\
-          gridlines: {\
-            count: 10,\
-          },\
+    server.sendContent(trendstr);
+
+    // отдавать частями, не всё сразу
+    int start = 0;
+    int amount = 50;
+    trendstr = "";
+    bool IsAll = false;
+    while ( ! IsAll ) {
+      // возвращает false, если ряд закончен
+      IsAll = ! GetGrafDate( start, amount, trendstr);
+      server.sendContent( trendstr );  
+      start += amount;
+      trendstr = "";
+    }  
+    
+    // long trendstrSize = trendstr.length();
+    // if ( SizeHtmlHandleRoot < trendstrSize) {
+    //   SizeHtmlHandleRoot = trendstrSize;
+    //   Serial.println("trendstr.length = " + String(SizeHtmlHandleRoot));
+    // }
+  
+    trendstr = F("]);\
+          var options = {width: '100%',\
+            title: 'Home temp & thingSpeak',\
+            curveType: 'function',\
+            legend: { position: 'bottom' },\
+            hAxis: {format: 'dd.MM.yy HH:mm',\
+            gridlines: {\
+              count: 10,\
+            },\
+          }\
+          };\
+  \
+          var chart = new google.visualization.LineChart(document.getElementById('curve_chart'));\
+          var formatter = new google.visualization.DateFormat({pattern: 'dd.MM.yyyy HH:mm'});\
+          formatter.format(data, 0);\
+          chart.draw(data, options);\
         }\
-        };\
-\
-        var chart = new google.visualization.LineChart(document.getElementById('curve_chart'));\
-        var formatter = new google.visualization.DateFormat({pattern: 'dd.MM.yyyy HH:mm'});\
-        formatter.format(data, 0);\
-        chart.draw(data, options);\
-      }\
-    </script>\
-  </head>\
-  <body>");
-  trendstr += F("<div id='plate'>ESP32S2 Dev Modul<a href=\"http://192.168.0.175\">e<a href=\"http://192.168.0.202\">e</a><a href=\"http://192.168.0.203\">e</a><a href=\"http://192.168.0.204\">e</a><a href=\"http://192.168.0.205\">e</a><a href=\"http://192.168.0.206\">e<a href=\"/control\" style=\"color:brown\">e</a></div>");
+      </script>\
+    ");
+    server.sendContent(trendstr);
+  }
+  server.sendContent("</head><body>");
 
-  //trendstr += Print_html(); 
+  trendstr = F("<div id='plate'>ESP32S2 Dev Modul<a href=\"http://192.168.0.175\">e<a href=\"http://192.168.0.202\"> 2</a><a href=\"http://192.168.0.203\"> 3</a><a href=\"http://192.168.0.204\"> 4</a><a href=\"http://192.168.0.205\"> 5</a><a href=\"http://192.168.0.206\"> 6<a href=\"/control\" style=\"color:brown\"> c</a></div>");
+  trendstr += "<div>Started in (). Is can reboot.</div>";
 
-  trendstr += showTemp();
+  server.sendContent(trendstr);
+  server.sendContent( Print_html()); 
+  server.sendContent( showTemp());
   //trendstr += "<div id='update'><a href='\\update'>update</a></div>";
-  trendstr += F("<div id='curve_chart' style='width: 100%; height: 600px'></div>\
-  </body>\
-</html>");
-  server.send ( 200, F("text/html; charset=utf-8"), trendstr );
+  trendstr = F("<div id='curve_chart' style='width: 100%; height: 600px'></div></body></html>");
+  server.sendContent(trendstr);
+  
+  server.sendContent("0\r\n\r\n");
+
+  server.client().stop();
+
+  Serial.println("Free memory = " + String(ESP.getFreeHeap()));
+
+  //server.send ( 200, F("text/html; charset=utf-8"), trendstr );
 }
 
-///////////////////////////////
-void bot_sendMessage( char* param1, StringSumHelper param2, char* param3){
-  if ( IsTelegramBotAvailable && WiFiIsOk)
-    bot.sendMessage( param1, param2, param3);
-}
 
 //////////////////////////////
 // отслеживаем выполнение промежуточных точек, для определения проблемного кода
@@ -232,21 +269,34 @@ String showTemp() {
     for ( int i = 0; i < cnt ; i++) {  
       //sout += "<p>Temp"+ String(Numsens[i]) + ": " + String(curTemp[i]) + "</p>";
       String time_expire = "";
+      String style = "";
       unsigned long shift = currentSecond - curTempUpdate[i];
-      if ( shift > 5 )
+      if ( shift > 5 ) {
         time_expire = "(" + String(shift) + " сек. назад)";
-      sout += ""+ sensorconfig.getName(Numsens[i]) + ": " + String(curTemp[i]) + " " + time_expire + "          ";      
+        style = "style=\"color:red;\"";
+      }
+      sout += "<span " + String(style) + ">"+ sensorconfig.getName(Numsens[i]) + ": " + String(curTemp[i]) + " " + time_expire + "</span>          ";      
     }   
    sout += "</pre></div>";
+   freeHeap = ESP.getFreeHeap();
     sout += "</br>Свободной памяти " + String(freeHeap);
     sout += "</br>tick=" + String(tick);
     sout += "</br>wtm_tick=" + String(wtm_tick);
     sout += "</br>lengt=" + String(lengt);
     if ( ! IsCanSendThing )
       sout += "</br>Отправка данных в ThingSpeak отключена.";
+    else {
+      sout += "</br>";
+      for ( int i = 0; i < cnt; i++) {
+        sout += String(SendRequestResult[i]) + " ";
+      }
+    }
     if (!  IsWorkModule) 
       sout += "</br>Тестовый модуль.";
-    sout += kettle.error_checkTemp + well.error_checkTemp;
+    
+    //sout += "</br>trendstr.length = " + String(SizeHtmlHandleRoot);
+    //sout += kettle.error_checkTemp + well.error_checkTemp;
+    sout += String(kettle_alert) + String(well_alert);
    return sout;
 }
 
@@ -254,9 +304,6 @@ String showTemp() {
 /////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 void setup(void){
-
-  pinMode(ledPin, OUTPUT);
-  digitalWrite(ledPin, ledState);
 
   pinMode( PIN_STROBE, OUTPUT);
   pinMode( PIN_RELE, OUTPUT);
@@ -290,38 +337,12 @@ void setup(void){
     Serial.print(".");
   }
   WiFiIsOk = ( WiFi.status() == WL_CONNECTED );
-  if ( ! WiFiIsOk) 
-    Serial.println("WiFi is _NOT_ available, but I'm working anyway.");
-  else {
-    Serial.println("");
-    Serial.print("Connected to ");
-    Serial.println(ssid);
-    Serial.print("IP address: ");
-    IPAddress localIP = WiFi.localIP();
-    curIp= localIP.toString();
-    curIpInt = localIP[3];
-    Serial.println(curIp);
-    Serial.println("HTTP server started");
-  }
-  IsWorkModule = (curIpInt == workIp );
-  if ( IsWorkModule || ! WiFiIsOk) {
-    Serial.println("Рабочий модуль");    
-    IsTelegramBotAvailable = true;    
-    IsCanSendThing = true;
-  }
-  else 
-  {
-    Serial.println("Тестовый модуль");
-    IsCanSendThing = false;
-    interval = 10000;
-    IsTelegramBotAvailable = true;
-  }
-  
-  
+  WiFiConnect();
+
   SensorsInit();
 
   //tochka();
-  ThingSpeak.begin(client);  // Initialize ThingSpeak
+  ThingSpeak.begin(clientUnSecur);  // Initialize ThingSpeak
 
   if (kettle.EEPROM_load()) {
     if ( kettle.status) kettle.ON(); else kettle.OFF();
@@ -338,12 +359,16 @@ void setup(void){
   server.on("/", handleRoot);
   server.on("/set_kettle", handleSetParameterKettle);
   server.on("/set_well", handleSetParameterWell);
-  server.on("/general.html", send_general_html); 
-  server.on("/style.css", [](){Serial.println("style.css"); server.send_P ( 200, "text/plain", PAGE_Style_css);});
-  server.on("/microajax.js", [](){Serial.println("microajax.js"); server.send_P ( 200, "text/plain", PAGE_microajax_js);});
-  server.on("/admin/generalvalues", send_general_configuration_values_html); 
+  // server.on("/general.html", send_general_html); 
+  // server.on("/style.css", [](){Serial.println("style.css"); server.send_P ( 200, "text/plain", PAGE_Style_css);});
+  // server.on("/microajax.js", [](){Serial.println("microajax.js"); server.send_P ( 200, "text/plain", PAGE_microajax_js);});
+  // server.on("/admin/generalvalues", send_general_configuration_values_html); 
   server.on("/get_temp", send_current_sensor_information); 
   server.on("/control", send_control_html); 
+  
+    server.on("/control/getParams", HTTP_GET, handleGetParams);
+    server.on("/control/setParams", HTTP_POST, handleSetParams);
+
   server.on("/graf", HTTP_GET, handleGrafHtml);
   server.on("/graf/data", HTTP_GET, handleGrafData);
 
@@ -375,9 +400,42 @@ void setup(void){
   client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
 
   bot_sendMessage(CHAT_ID, "I am ready!!!!!  " + curIp, "");
+  if (IsWorkModule)
   //CntrlPointRead( );
 
+  lastTimeBotRan = millis();
+
 }
+
+void WiFiConnect(){  
+  if ( ! WiFiIsOk) 
+    Serial.println("WiFi is _NOT_ available, but I'm working anyway.");
+  else {
+    Serial.println("");
+    Serial.print("Connected to ");
+    Serial.println(ssid);
+    Serial.print("IP address: ");
+    IPAddress localIP = WiFi.localIP();
+    curIp= localIP.toString();
+    curIpInt = localIP[3];
+    Serial.println(curIp);
+    Serial.println("HTTP server started");
+  }
+  IsWorkModule = (curIpInt == workIp );
+  if ( IsWorkModule || ! WiFiIsOk) {
+    Serial.println("Рабочий модуль");    
+    IsTelegramBotAvailable = true;    
+    IsCanSendThing = true;
+  }
+  else 
+  {
+    Serial.println("Тестовый модуль");
+    IsCanSendThing = false;
+    interval = 10000;
+    IsTelegramBotAvailable = true;
+  }
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -407,18 +465,37 @@ void SensorsInit() {
     SensorsOverflow = true;
     Serial.printf("Max amount sensors only %d\n", sensCntMax);
   }
-  for (int i=0; i < sensCntMax; i++)
-    {
-      Numsens[i] = 0;
-    }  
+  for (int i=0; i < sensCntMax; i++) Numsens[i] = 0;
+
+  DeviceAddress tempDeviceAddress;
+  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+  for (int i = 0; i < cnt; i++) {
+      DS18B20.getAddress(tempDeviceAddress, i);
+      int number = sensorconfig.getSensorNumber(tempDeviceAddress);
+      Numsens[i] = number;
+      Serial.print( String(number) + ", address = ");  
+      printAddress(tempDeviceAddress);
+      Serial.println(); 
+  }
+
 }
+
+
 
 
 //////////////////////////////////////////////////////////////////////////////////
 void loop(void){
+  
   server.handleClient();  
   
-  //getTemperature();  
+  unsigned long timerStart = millis();
+  getTemperature();  
+  
+  unsigned long elapsedTime = millis() - timerStart;
+  if ( elapsedTime > 1000) {
+    Serial.println("getTemperature work " + String(elapsedTime));
+  }
+  
   if (true) {
 
     unsigned long currentMillis = millis();
@@ -437,6 +514,7 @@ void loop(void){
         } 
         Serial.println("\nConnected.");
         WiFiIsOk = ( WiFi.status() == WL_CONNECTED );
+        WiFiConnect();
       }
       tochka();
       IsNeedSendRequest= true;
@@ -444,17 +522,9 @@ void loop(void){
       for (int i = 0; i < cnt; i++) {
         SendRequestResult[i]= -1;
       }
-      kettle.checkTemp();
+      kettle.checkTemp();      
       well.checkTemp();
-
-      if ( kettle.notif.IsAlert) 
-      {
-        kettle.notif.IsAlert = false;
-        String mess = sensorconfig.getName(kettle.work_sensor.number)+" "+String(kettle.work_sensor.temperature) + "\n";
-        mess += kettle.notif.message;
-        kettle.notif.message = "";
-        bot_sendMessage(CHAT_ID, mess, "");
-      }
+      processingEvent(kettle);      
 
       //Serial.print("Strobe ");
       //Serial.println(millis()/counterTickStrobe);
@@ -471,22 +541,72 @@ void loop(void){
       int numNewMessages = bot.getUpdates(bot.last_message_received + 1);
 
       while(numNewMessages) {
-        Serial.println("got response");
+        Serial.println("Bot response");
         handleNewMessages(numNewMessages);
         numNewMessages = bot.getUpdates(bot.last_message_received + 1);
       }
       lastTimeBotRan = millis();
     }
   }
-
 }
+
+////////////////////////////////////////////////////////////////////////////////
+void processingEvent( Kettle &kettle) {
+  String mess = "";
+  String mess2 = "";
+  if ( kettle.notif.IsAlert) {
+    switch ( kettle.notif.event) {
+      case Event::NotWorkSensorDefined: {
+        mess = "Рабочий сенсор не определён. Включаем " + String(kettle.prefix);
+        mess2 = "</br><span style=\"color:red;\">" + mess + "!!</span>";
+        mess2.toCharArray( kettle_alert, sizeof(kettle_alert));
+        break;
+      }
+      case Event::MoreTimeUpdate: {
+        unsigned long diff =  millis()/60000 - kettle.work_sensor.UpdateTime;
+        mess = " Значение рабочего сенсора не обновлялось уже "+ String(diff) + " минут. Включаем "+ String(kettle.prefix);
+        mess2 = "</br><span style=\"color:red;\">" + mess + "!!</span>";
+        mess2.toCharArray( kettle_alert, sizeof(kettle_alert));
+        break;
+      }
+      case Event::ON: {
+        mess = "Включили "+ String(kettle.prefix) + " tempON =" + String (kettle.tempON);
+        break;
+      }
+      case Event::OFF: {
+        mess = "Выключили "+ String(kettle.prefix) + " tempOFF =" + String (kettle.tempOFF);
+        break;
+      }
+      case Event::TempNotify:  {
+        mess = sensorconfig.getName(kettle.work_sensor.number)+" "+String(kettle.work_sensor.temperature);        
+        break;
+      }
+      case Event::NotEvent: {
+        mess2.toCharArray( kettle_alert, sizeof(kettle_alert));
+        break;
+      }
+      default:
+        break;
+    }
+    kettle.notif.IsAlert = false;
+    if ( ! mess.isEmpty()) {
+      Serial.println( mess );
+      bot_sendMessage(CHAT_ID, mess, "");
+    }
+  }
+}
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////
 void SendThingSpeakData() {
   // Отпрвлять мона лишь раз в 15 секунд.
+
+  //Serial.println("SendThingSpeakData()");
+
   if ( IsNeedSendRequest) {    
     unsigned long currentMillis = millis();
     if (currentMillis -  SendRequestPrevMillis >= PeriodSendRequest*1000) {
+      Serial.println("SendThingSpeakData() Iteracion");
       SendRequestPrevMillis = currentMillis;      
       int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
       bool FndForSend = false;
@@ -502,11 +622,11 @@ void SendThingSpeakData() {
           int x = ThingSpeak.writeField( channel, field, curTemp[i], myWriteAPIKey[channel-1]);
           SendRequestResult[i] = x;
           if(x == 200){
-            Serial.println("\nChannel update successful.");
+            Serial.println("Channel update successful.");
           }
             else{
-              Serial.println("\nProblem updating channel. HTTP error code " + String(x));
-          }
+              Serial.println("Problem updating channel. HTTP error code " + String(x));
+          }          
           FndForSend = true;
           break;
         }
@@ -518,8 +638,7 @@ void SendThingSpeakData() {
 }
 
 /////////////////////////////////////////////////////////////////////////////////
-void printAddress(DeviceAddress deviceAddress)
-{
+void printAddress(DeviceAddress deviceAddress) {
   for (uint8_t i = 0; i < 8; i++)
   {
     // zero pad the address if necessary
@@ -527,3 +646,5 @@ void printAddress(DeviceAddress deviceAddress)
     Serial.print(deviceAddress[i], HEX);
   }
 }
+
+

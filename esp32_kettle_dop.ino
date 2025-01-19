@@ -1,4 +1,5 @@
 
+
 String parameterValue = "default_value";  // Переменная для хранения параметра
 
 
@@ -148,11 +149,6 @@ String Fill_params( String html, Kettle kettle) {
   return html;
 }
 
-void send_control_html() {
-  String sout = "Not realized";
-  server.send (200, "text/html", sout);  
-}
-
 
 void handleSetParameterKettle() {
   Serial.println("Kettle");
@@ -182,7 +178,9 @@ void handleSetParameter(Kettle &kettle) {
         IsNeedSave = true;
       }      
       if(server.argName(i) == "working-sensor"){  
-        kettle.work_sensor.number= server.arg(i).toInt();
+        kettle.SetWorkSensor( server.arg(i).toInt() );
+
+        //kettle.work_sensor.number= server.arg(i).toInt();
         Serial.println("working-sensor" + String(kettle.work_sensor.number));
         IsNeedSave = true;
       }    
@@ -208,6 +206,7 @@ void handleSetParameter(Kettle &kettle) {
   server.send(303);
 }
 
+/////////////////////////////////////////////////////////////////////////////////////////////////
 // вывести по запросу информацию о сенсоре / сенсорах
 void send_current_sensor_information()
 {
@@ -243,140 +242,91 @@ void send_current_sensor_information()
   server.send (200, "text/html", sout);  
 }
 
+
+
+
 ///////////////////////////////////////////////////////////////////////////
+///
+/// Делаем запрос, выход
+///  с запроса прошло от 1 сек - чтение сенсоров - 1 шт. за раз
+// начало - IsNewCycle = true
+// делаем запрос датчикам - ожидаем - поочерёдно опрашиваем, закончились - новый цикл
+
+struct SensorRead {
+  uint64_t millisRequest = 0;
+  int waitRequest = 1000;
+  int i_sensor = 0;
+  bool IsNewCycle = true;
+};
+
+SensorRead sr;
+
 void getTemperature() 
 { 
-  unsigned long timerStart = millis();
-
-  DS18B20.requestTemperatures(); 
-  tempC = DS18B20.getTempCByIndex(0);
-  //delay(1000); 
-
-  // номера сенсоров в текущем сеансе получения данных с датчиков
-  int tmpNumSens[sensCntMax];
+  if ( sr.IsNewCycle ) {
+    DS18B20.requestTemperatures(); 
+    sr.millisRequest = millis();
+    sr.i_sensor = 0;
+    sr.IsNewCycle = false;
+    return;
+  }
+  if ( millis() - sr.millisRequest < sr.waitRequest) 
+    return;  
   DeviceAddress tempDeviceAddress;
-  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
-  bool SensAdd = false;
-
-    for (int i = 0; i < cnt; i++) {
-      DS18B20.getAddress(tempDeviceAddress, i);
-      int number = sensorconfig.getSensorNumber(tempDeviceAddress);
-      if (number != -1) {   
-
-        // Serial.print("Sensor ");
-        // Serial.print(number);
-
-        float tempC = DS18B20.getTempC(tempDeviceAddress);
-        if  (tempC == 85.0 || tempC == (-127.0)){
-          Serial.println(" ERROR read data");
-          continue;
-        }
-        // индекс сенсора - определить индекс сенсора, чтобы в нужное место записать данные
-        int indSens = -1;
-        int indEmptySens = -1;
-        for (int j = 0 ; j < sensCntMax; j++) 
-        {
-          if ( Numsens[j] == number)
-          {
-            indSens = j;
-            break;
-          }
-          else {
-            if ( Numsens[j] == 0) {
-              Numsens[j] = number;
-              indSens = j;
-              break;
-            }
-          }
-        }        
-        if (indSens == -1) {
-          SensorsOverflow = true;
-          Serial.printf("Max amount sensors only %d\n", sensCntMax);
-        }
-        else {
-          curTemp[indSens]= tempC;
-          curTempUpdate[indSens] = millis()/1000;
-          kettle.tempSave(Numsens[indSens], tempC);
-          well.tempSave(Numsens[indSens], tempC);
-        }    
-        // Serial.print(" Temperature: ");
-        // Serial.print(tempC);
-        // Serial.print(" Index in array = ");
-        // Serial.print(indSens);
-        // Serial.println();
-        tmpNumSens[i]= number;
-        if (indSens >= cnt)
-          SensAdd = true;
-      }
-      else {
-        Serial.println();  
-        printAddress(tempDeviceAddress);
-        Serial.println();  
-      }
+  if ( Numsens[sr.i_sensor] > 0 && sensorconfig.getSensorID( Numsens[sr.i_sensor], tempDeviceAddress)  )
+  {
+    float tempC = DS18B20.getTempC(tempDeviceAddress);
+    if  (tempC == 85.0 || tempC == (-127.0)){
+      Serial.println("ERROR read data for sensor number "+ String(Numsens[sr.i_sensor]));
+      parameterValue = "Отвалов сенсора "+ String(++CntFaultSensor);
+    }  
+    else {
+      curTemp[sr.i_sensor]= tempC;
+      curTempUpdate[sr.i_sensor] = millis()/1000;
+      kettle.tempSave(Numsens[sr.i_sensor], tempC);
+      well.tempSave(Numsens[sr.i_sensor], tempC); 
     }
-  Serial.print("-");  
-  //Serial.println();
-
-  // Проверка на отвал сенсора
-  // если сенсор отвалился, то какой-то из оставшихся будет в выборке повторяться
-  bool SensDrop= false;
-  for (int i = 0; i < cnt; i++) {
-    for (int k = i+1; k < cnt; k++) {
-      if ( tmpNumSens[i] == tmpNumSens[k]) {
-        SensDrop = true;
-        CntFaultSensor++;
-        parameterValue = "Отвалов сенсора "+ String(CntFaultSensor);
-        break;
-      }
-    } 
   }
-  if ( SensDrop ) {
-    Serial.println("Sensor break, reinit.");
-    //SensorsInit();
-    //return;
-  }
-
-  // Проверка на добавление сенсора
-  // Масимальный номер индекса для таблицы сенсоров может превышать количество сенсоров
-  if ( SensAdd ) {
-    Serial.println("Sensor added, reinit.");
-    //SensorsInit();
-    //return;
-  }  
-
-  unsigned long elapsedTime = millis() - timerStart;
-
-
-  //Serial.println("getTemperature work " + String(elapsedTime));
-
-
-
-
+  sr.i_sensor++;
+  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+  sr.IsNewCycle = (sr.i_sensor >= cnt);
+  return;
 }
+
+
 
 ////////////////////////////////////////////////////////////////////////
-String GetGrafDate() {
-  String trendstr = "";
+// возвращает false, если ряд закончен
+bool GetGrafDate( int start, int amount, String &trendstr) {
+  trendstr = "";
   uint16_t y=0;
-  if ( wtm_tick < lengt - 1 ) {
-    for (int i = 0; i <= wtm_tick; i++){
-        if (y>0) trendstr += ","; else y++;
-        trendstr += OutTick(i);
-    }
-  } else {
-    y=0;
-    if ( tick < lengt - 1 )
-      for (int i = tick + 1 ; i <= lengt - 1; i++ ){
-          if (y>0) trendstr += ","; else y++;
-        trendstr += OutTick(i);
-      }
-    for (int i = 0; i <= tick; i++){
-        if (y>0) trendstr += ","; else y++;
-        trendstr += OutTick(i);
-    }
+  int cnt = 0;
+  bool result= true;
+
+  //Serial.println( "GetGrafDate ");
+
+  // промежуточный массив индексов
+  int a_graf[ wtm_tick + 1];
+  int i_graf = 0;
+  if ( tick < wtm_tick )
+    for (int i = tick + 1 ; i <= wtm_tick; i++ )
+      a_graf[i_graf++] = i;
+  for (int i = 0; i <= tick; i++)
+    a_graf[i_graf++] = i;
+
+  int end = start + amount;
+  if ( end >= wtm_tick) {
+    result = false;
+    end = wtm_tick;
   }
-  return trendstr;
+  for (int i = start; i <= end; i++){
+        if (y>0 || start > 0) trendstr += ","; else y++;
+        trendstr += OutTick(a_graf[i]);
+    }
+  return result;
 }
+
+
 
 ////////////////////////////////////////////////////////////////////////////
 String OutTick( int k)
@@ -396,6 +346,7 @@ String OutTick( int k)
 }
 
 
+///////////////////////////////////////////////////////////////////////////////
 void tochka(){
   tick = ( tick >= lengt - 1) ? 0 : tick + 1;
   wtm_tick = ( wtm_tick >= lengt - 1 ) ? lengt - 1 : wtm_tick + 1;
@@ -404,8 +355,5 @@ void tochka(){
     temp[i][tick] = curTemp[i];
   }
   tnow[tick] = time(nullptr);
-  Serial.print(String(ctime(&tnow[tick])));
+  //Serial.print(String(ctime(&tnow[tick])));
 }
-
-
-

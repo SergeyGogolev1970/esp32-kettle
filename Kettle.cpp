@@ -6,6 +6,8 @@ Kettle::Kettle( int pin, int adress, bool InversControl, const char* _prefix) {
     work_sensor.number = 0;
     tempON = 14;
     tempOFF = 20;
+    lasttempON = tempON;
+    lasttempOFF = tempOFF;
     cntrlEEPROM = 97; //-128..128
     pin_kettle = pin;
     EEPROM_StartAdress = adress;
@@ -15,6 +17,8 @@ Kettle::Kettle( int pin, int adress, bool InversControl, const char* _prefix) {
     notif.IsInit = false;
     notif.IsNeedNotify = true;
     notif.event = Event::NotEvent;
+    // Если данные сенсора не обновлялись более этого времени (минут), включать
+    MoreTimeUpdate = 30;
 }
 
 // Реализация метода setValue
@@ -34,6 +38,8 @@ bool Kettle::EEPROM_load() {
   address += sizeof(byte);
   status = EEPROM.readBool(address );  
   address += sizeof(bool);
+  lasttempON = tempON;
+  lasttempOFF = tempOFF;
 
   return true;
 }
@@ -113,8 +119,9 @@ void Kettle::checkTemp() {
     return;
   }
   else {
+    // // Если данные сенсора не обновлялись более этого времени (минут), включать
     long diff = millis()/60000 - work_sensor.UpdateTime;
-    if ( diff > 1) {    
+    if ( diff > MoreTimeUpdate) {    
       SetEvent( Event::MoreTimeUpdate);
       ON();
       return;

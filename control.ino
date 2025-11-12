@@ -40,6 +40,11 @@ function setParams() {
 <input type='text' id='statusValue' name='statusValue'><br>
 <button type='button' onclick='setParams();'>Set Params</button>
 </form>
+<a href='/'>main page</a></br>
+<a href='/control'>control</a></br>
+<a href='/get_temp'>get_temp</a></br>
+<a href='/reboot'>reboot</a></br>
+<a href='/sensorsInit'>sensorsInit</a></br>
 </body></html>
 )=====";
 
@@ -59,6 +64,19 @@ void handleGetParams() {
     server.send(200, "application/json", jsonResponse);
 }
 
+void handleSensorsInit() {
+  String sout = "";
+  sout = F("<!doctype html><html><head><meta charset='UTF-8'><title>Sensors List</title></head><body>");
+  sout += F("<div style='width: 100%; '>");
+
+  SensorsInit();
+  for (int i=0; i < sensCntMax; i++) {
+    if (Numsens[i] > 0)
+      sout += sensorconfig.getName(Numsens[i]) + "</br>";
+  }  
+  sout += F("</div></body></html>");
+  server.send(200, "text/html", sout);
+}
 
 void handleSetParams() {
     if (server.hasArg("plain")) {

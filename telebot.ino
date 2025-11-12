@@ -17,34 +17,56 @@ void handleNewMessages(int numNewMessages) {
 
     String from_name = bot.messages[i].from_name;    
 
-    if (text == "/start") {
+    if (text == F("/start")) {
       String welcome = "Ну здарова, " + from_name + ", как дела.\n";
       welcome += "I am " + curIp + "\n";
-      welcome += "Use the following commands to control your outputs.\n\n";
-      welcome += "/kettle_on to turn kettle ON \n";
-      welcome += "/kettle_off to turn kettle OFF \n";
-      welcome += "/well_on to turn well ON \n";
-      welcome += "/well_off to turn well OFF \n";
-      welcome += "/state to request current secsors state \n";
-      welcome += "/thingspeak \n";
+      welcome += F("Use the following commands to control your outputs.\n\n");
+      welcome += F("/kettle_on to turn kettle ON \n");
+      welcome += F("/kettle_off to turn kettle OFF \n");
+      welcome += F("/kettle_temp_set nn/mm - установить температуру включения/отключения котла, где nn - включения, mm - отключения\n");
+      welcome += F("/well_on to turn well ON \n");
+      welcome += F("/well_off to turn well OFF \n");
+      welcome += F("/state to request current sensors state \n");
+      welcome += F("/thingspeak \n");
       bot.sendMessage(chat_id, welcome, "");
     }
 
     if (text == "/well_on") {
-      bot.sendMessage(chat_id, "Well set to ON", "");
+      bot.sendMessage(chat_id, F("Well set to ON"), "");
       well.ON();
     }    
     if (text == "/well_off") {
-      bot.sendMessage(chat_id, "Well set to OFF", "");
+      bot.sendMessage(chat_id, F("Well set to OFF"), "");
       well.OFF();      
     }
-    if (text == "/kettle_on") bot.sendMessage(chat_id, "Not realized", "");
-    if (text == "/kettle_off") bot.sendMessage(chat_id, "Not realized", "");
+    if (text == "/kettle_on") {
+      bot.sendMessage(chat_id, F("Kettle set to ON"), "");
+      kettle.ON();
+    }  
+    if (text == "/kettle_off"){
+      bot.sendMessage(chat_id, F("Kettle set to OFF"), "");
+      kettle.OFF();
+    }  
 
+    if (text.startsWith(F("/kettle_temp_set"))){
+      int tempOn, tempOff;
+      if (extractKettleTemp( text, tempOn, tempOff)) {
+        kettle.tempON = tempOn;
+        kettle.tempOFF = tempOff;        
+        String resCheck = CheckTemp(kettle);
+        if ( resCheck.length() > 0 )
+          bot.sendMessage(chat_id, resCheck, "");
+        bot.sendMessage(chat_id, "Температура включения котла " + String(kettle.tempON), "");
+        bot.sendMessage(chat_id, "Температура отключения котла " + String(kettle.tempOFF), "");
+      }
+      else {        
+        bot.sendMessage(chat_id, F("Ошибка в формате команды."), "");
+      }
+    }
     if (text == "/reset" + String(curIpInt)) {
       // counterTickStrobe - прибавляет на 5 за 1 сек.
       if ( counterTickStrobe < 1500 ) {
-        bot.sendMessage(chat_id, "I can Restart only through 5 minits after start!!!!!", "");
+        bot.sendMessage(chat_id, F("I can Restart only through 5 minits after start!!!!!"), "");
 
       }
       else {
@@ -78,4 +100,52 @@ void handleNewMessages(int numNewMessages) {
     }
   }
 }
+
+
+String CheckTemp(Kettle &kettle) {
+  String result = "";
+  if ( kettle.tempOFF - kettle.tempON <= 0 ) {
+      if ( kettle.lasttempOFF != kettle.tempOFF) {
+        kettle.tempON = kettle.tempOFF - 1;
+      }
+      else {
+        kettle.tempOFF = kettle.tempON + 1;
+      }
+      result = F("Температура отключения должна быть выше температуры включения как минимум на 1 градус. Исправляем.");
+    }
+    kettle.lasttempOFF = kettle.tempOFF;
+    kettle.lasttempON = kettle.tempON;
+    kettle.EEPROM_save();
+    return result;
+}
+
+
+bool extractKettleTemp(String per, int &temp1, int &temp2) {    
+    int spaceIndex = per.indexOf(' ');    
+    if (spaceIndex == -1)
+      return false;
+    String numberStr = per.substring(spaceIndex + 1);
+    numberStr.trim();
+    int slashIndex = numberStr.indexOf('/');
+    if (slashIndex == -1)
+      return false;    
+    String tempOnStr = numberStr.substring(0, slashIndex);
+    String tempOffStr = numberStr.substring(slashIndex + 1);
+    if ( TryParseInt( tempOnStr, temp1) && TryParseInt( tempOffStr, temp2)) {
+      return true;
+    }
+    return false;
+}
+
+bool TryParseInt( String numberStr, int &result) {
+  for (int i = 0; i < numberStr.length(); i++) {
+    if (!isDigit(numberStr[i])) {
+      Serial.println("❌ Нечисловое значение: " + numberStr);
+      return false;
+    }
+  }  
+  result = numberStr.toInt();
+  return true;
+}
+
 

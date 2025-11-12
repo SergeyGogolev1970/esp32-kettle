@@ -40,7 +40,7 @@ const char* password = "QWERTYASDFGZXC";
 
 String curIp;
 /*
-IPAddress ip(192,168,1,17);  //IP adres dlia prosmotra grafika web-brayzerom
+IPAddress ip(192,168,1,17);  
 IPAddress gateway(192,168,1,1);
 IPAddress subnet(255,255,255,0);
 */
@@ -79,6 +79,8 @@ bool SensorsOverflow = false;
 // количество отвалов сенсоров
 int CntFaultSensor = 0;
 
+// Когда запущен/рестартнут модуль в секундах
+unsigned long StartTime;
 
 // ThingSpeak
 //
@@ -115,7 +117,20 @@ SensorConfig sensorconfig;
   // Checks for new messages every 1 second.
   int botRequestDelay = 1000;
   unsigned long lastTimeBotRan;
+  // Максимальное количество попыток соединения с ботом до его отключения
+  uint8_t botMaxConnectAttempt = 5;
+  // Количество попыток - сбрасывается при успешном соединении
+  uint8_t botCurrentAttempt = 4;
+  // Через какое время будет проверка связи с ботом, в минутах
+  uint16_t botNextTestConnectionMinutes = 10;
+  // Временное отключение бота
+  bool IsTelegaTemporarilyOff = false;
+  // момент, когда временное отключение бота истечёт
+  unsigned long botTempTimeOn;
+  // Доступен ли бот глобально
   bool IsTelegramBotAvailable = false;
+  // Приветствие
+  bool IsBotFirstHello = false;
 
 
 // Когда происходит перезапуск ESP-ки
@@ -134,8 +149,10 @@ SensorConfig sensorconfig;
 
 ///////////////////////////////
 void bot_sendMessage( char* param1, StringSumHelper param2, char* param3){
-  if ( IsTelegramBotAvailable && WiFiIsOk)
+  if ( ! IsTelegaTemporarilyOff  && IsTelegramBotAvailable && WiFiIsOk) {
+    client.setTimeout(5000);
     bot.sendMessage( param1, param2, param3);
+  }
 }
 
 
@@ -154,8 +171,28 @@ Kettle well(PIN_RELE, 100, false, well_prefix);
 TaskHandle_t Task1;
 //TaskHandle_t Task2;
 
-
 long SizeHtmlHandleRoot = 0;
+
+bool IsNeedReboot = false;
+
+////////////////////////////////////////////////////////////////////////////////
+void handleReboot() {
+  String trendstr;  
+  String dopmessage = "<a href='/reboot?isrealreboot=yes'>Перезагрузить модуль.</a>";
+  if(server.args() > 0){
+    for(uint8_t i = 0; i < server.args(); i++ ){
+      if(server.argName(i) == "isrealreboot" ){  
+        dopmessage = "Отправляем в перезагрузку.";
+        IsNeedReboot = true;
+      }     
+    }
+  }
+  trendstr = F("<!doctype html><html><head><meta charset='UTF-8'><title>Daily temperature</title></head><body>");
+  trendstr += F("<div style='width: 100%; '>");
+  trendstr += dopmessage;
+  trendstr += F("</div></body></html>");
+  server.send ( 200, F("text/html"), trendstr );
+}
 
 
 
@@ -228,8 +265,11 @@ void handleRoot() {
   }
   server.sendContent("</head><body>");
 
+  char timeString[15]; 
+  unsigned long uptime = millis()/1000 - StartTime;
+  formatDayTime( uptime, timeString);
   trendstr = F("<div id='plate'>ESP32S2 Dev Modul<a href=\"http://192.168.0.175\">e<a href=\"http://192.168.0.202\"> 2</a><a href=\"http://192.168.0.203\"> 3</a><a href=\"http://192.168.0.204\"> 4</a><a href=\"http://192.168.0.205\"> 5</a><a href=\"http://192.168.0.206\"> 6<a href=\"/control\" style=\"color:brown\"> c</a></div>");
-  trendstr += "<div>Started in (). Is can reboot.</div>";
+  trendstr += "<div>Uptime " + String(timeString) + ". Is can reboot.</div>";
 
   server.sendContent(trendstr);
   server.sendContent( Print_html()); 
@@ -264,7 +304,7 @@ int CntrlPointRead( ) {
 String showTemp() {
    String sout;
    unsigned long currentSecond = millis()/1000;
-   sout = "<div id='temp' style='text-align: center;paddig-top: 40px;'><pre>";
+   sout = F("<div id='temp' style='text-align: center;paddig-top: 40px;'><pre>");
    int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
     for ( int i = 0; i < cnt ; i++) {  
       //sout += "<p>Temp"+ String(Numsens[i]) + ": " + String(curTemp[i]) + "</p>";
@@ -283,8 +323,14 @@ String showTemp() {
     sout += "</br>tick=" + String(tick);
     sout += "</br>wtm_tick=" + String(wtm_tick);
     sout += "</br>lengt=" + String(lengt);
+    char timeString[9]; 
+    formatTime(interval/1000, timeString);
+    sout += "</br>interval= " + String(timeString);
+    formatTime( (millis()-previousMillis)/1000, timeString);
+    sout += " (" + String(timeString) + ")";
+
     if ( ! IsCanSendThing )
-      sout += "</br>Отправка данных в ThingSpeak отключена.";
+      sout += F("</br>Отправка данных в ThingSpeak отключена.");
     else {
       sout += "</br>";
       for ( int i = 0; i < cnt; i++) {
@@ -292,18 +338,48 @@ String showTemp() {
       }
     }
     if (!  IsWorkModule) 
-      sout += "</br>Тестовый модуль.";
-    
+      sout += F("</br>Тестовый модуль.");
+    if ( IsTelegaTemporarilyOff )
+      sout += F("</br>Телега временно отключена.");
+    if ( ! IsTelegramBotAvailable )
+      sout += F("</br>Телега отключена.");
+
     //sout += "</br>trendstr.length = " + String(SizeHtmlHandleRoot);
     //sout += kettle.error_checkTemp + well.error_checkTemp;
     sout += String(kettle_alert) + String(well_alert);
    return sout;
 }
 
+//////////////////////////////////////////////////////////////////////////////////
+void formatDayTime(long totalSeconds, char* output) {
+    // Вычисляем часы, минуты и секунды    
+    int day = totalSeconds / 86400; // Дни
+    unsigned int hours = (totalSeconds / 3600 ) % 24;         // Часы
+    unsigned int minutes = (totalSeconds % 3600) / 60; // Минуты
+    unsigned int seconds = totalSeconds % 60;         // Секунды
+
+    // Форматируем строку в формате hh:MM:ss
+    sprintf(output, "%dd %02d:%02d:%02d", day, hours, minutes, seconds);
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////
+void formatTime(long totalSeconds, char* output) {
+    // Вычисляем часы, минуты и секунды
+    unsigned int hours = totalSeconds / 3600;         // Часы
+    unsigned int minutes = (totalSeconds % 3600) / 60; // Минуты
+    unsigned int seconds = totalSeconds % 60;         // Секунды
+
+    // Форматируем строку в формате hh:MM:ss
+    sprintf(output, "%02d:%02d:%02d", hours, minutes, seconds);
+}
+
 
 /////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 void setup(void){
+
+  StartTime = millis() / 1000;
 
   pinMode( PIN_STROBE, OUTPUT);
   pinMode( PIN_RELE, OUTPUT);
@@ -324,8 +400,6 @@ void setup(void){
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
   //WiFi.config(ip, gateway, subnet);
-
-  configTime(4*3600, 0, "pool.ntp.org", "time.nist.gov"); //NTP sayti dlia schitivaniya vremeni
 
   Serial.println("");
 
@@ -357,6 +431,8 @@ void setup(void){
 
   httpUpdater.setup(&server);
   server.on("/", handleRoot);
+  server.on("/reboot", handleReboot);
+  //server.on("/sensorinit", handleSensorInit);
   server.on("/set_kettle", handleSetParameterKettle);
   server.on("/set_well", handleSetParameterWell);
   // server.on("/general.html", send_general_html); 
@@ -368,6 +444,8 @@ void setup(void){
   
     server.on("/control/getParams", HTTP_GET, handleGetParams);
     server.on("/control/setParams", HTTP_POST, handleSetParams);
+
+  server.on("/sensorsInit", handleSensorsInit);
 
   server.on("/graf", HTTP_GET, handleGrafHtml);
   server.on("/graf/data", HTTP_GET, handleGrafData);
@@ -392,91 +470,20 @@ void setup(void){
       NULL,  /* Task input parameter */
       1,  /* Priority of the task */  // 0 - наинизший
       &Task1,  /* Task handle. */
-      1); /* Core where the task should run */
+      0); /* Core where the task should run */
     
   // loop start работают на ядре 1
   // wifi - на ядре 0
+  // это для двухядреных, а ESP32s2mini - одноядерный
 
   client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
-
-  bot_sendMessage(CHAT_ID, "I am ready!!!!!  " + curIp, "");
+    
   if (IsWorkModule)
   //CntrlPointRead( );
 
-  lastTimeBotRan = millis();
+  lastTimeBotRan = millis();  
 
-}
-
-void WiFiConnect(){  
-  if ( ! WiFiIsOk) 
-    Serial.println("WiFi is _NOT_ available, but I'm working anyway.");
-  else {
-    Serial.println("");
-    Serial.print("Connected to ");
-    Serial.println(ssid);
-    Serial.print("IP address: ");
-    IPAddress localIP = WiFi.localIP();
-    curIp= localIP.toString();
-    curIpInt = localIP[3];
-    Serial.println(curIp);
-    Serial.println("HTTP server started");
-  }
-  IsWorkModule = (curIpInt == workIp );
-  if ( IsWorkModule || ! WiFiIsOk) {
-    Serial.println("Рабочий модуль");    
-    IsTelegramBotAvailable = true;    
-    IsCanSendThing = true;
-  }
-  else 
-  {
-    Serial.println("Тестовый модуль");
-    IsCanSendThing = false;
-    interval = 10000;
-    IsTelegramBotAvailable = true;
-  }
-}
-
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-const TickType_t xDelay = (100 / portTICK_PERIOD_MS);  // portTICK_PERIOD_MS - где-то 1 ms
-//xDelay = (1000 / portTICK_PERIOD_MS);   //  - пауза в 1 sec
-
-uint64_t counterTickStrobe = 0;
-
-void Task1code( void * parameter) {
-  for(;;) {
-      digitalWrite( PIN_STROBE, HIGH);
-      vTaskDelay(xDelay); 
-      digitalWrite( PIN_STROBE, LOW); 
-      vTaskDelay(xDelay); 
-      counterTickStrobe++;
-  }
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////
-void SensorsInit() {  
-  DS18B20.begin(); // по умолчанию разрешение датчика – 9-битное;
-  DS18B20.setResolution( 10);
-  sensCnt = DS18B20.getDeviceCount();  
-  Serial.printf("Plugged sensors %d\n", sensCnt);
-  if ( sensCnt > sensCntMax) {
-    SensorsOverflow = true;
-    Serial.printf("Max amount sensors only %d\n", sensCntMax);
-  }
-  for (int i=0; i < sensCntMax; i++) Numsens[i] = 0;
-
-  DeviceAddress tempDeviceAddress;
-  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
-  for (int i = 0; i < cnt; i++) {
-      DS18B20.getAddress(tempDeviceAddress, i);
-      int number = sensorconfig.getSensorNumber(tempDeviceAddress);
-      Numsens[i] = number;
-      Serial.print( String(number) + ", address = ");  
-      printAddress(tempDeviceAddress);
-      Serial.println(); 
-  }
+  previousMillis = millis() - interval + 10000;
 
 }
 
@@ -484,9 +491,13 @@ void SensorsInit() {
 
 
 //////////////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////////
 void loop(void){
   
-  server.handleClient();  
+  server.handleClient();    
+  if (IsNeedReboot)
+    ESP.restart();
   
   unsigned long timerStart = millis();
   getTemperature();  
@@ -536,19 +547,142 @@ void loop(void){
       SendThingSpeakData();
 
     delay(100);
+ 
+    if ( IsTelegaTemporarilyOff && millis() > botTempTimeOn) {
+      IsTelegaTemporarilyOff = false;
+      botCurrentAttempt = botMaxConnectAttempt - 1;
+      IsBotFirstHello = false;
+    }
 
-    if (millis() > lastTimeBotRan + botRequestDelay && IsTelegramBotAvailable && WiFiIsOk)  {
+    if ( ! IsTelegaTemporarilyOff && IsTelegramBotAvailable && WiFiIsOk && millis() > lastTimeBotRan + botRequestDelay)  {
+      int timeOut = 5000;
+      client.setTimeout(timeOut);
+      unsigned long startTime = millis();
       int numNewMessages = bot.getUpdates(bot.last_message_received + 1);
+      unsigned long requestTime = millis() - startTime;
+      if (requestTime >= timeOut) {
+        Serial.println( F("❌ Таймаут! Бот не ответил за 5 секунд"));
+        String mess= F("</br><span style=\"color:red;\">Проблемы с ботом телеги. Он слишком долго отвечает.!!</span>");
+        mess.toCharArray( kettle_alert, sizeof(kettle_alert));
+        botCurrentAttempt++;
+        if ( botCurrentAttempt >= botMaxConnectAttempt ) {
+          IsTelegaTemporarilyOff = true;
+          botTempTimeOn = millis()+ botNextTestConnectionMinutes * 60000;
+        }
+      }
+      else {
+        botCurrentAttempt = 0;
+        if (! IsBotFirstHello) {
+          IsBotFirstHello = true;
+          bot_sendMessage(CHAT_ID, "Я на связи!  " + curIp, "");
+        }
+      }
 
       while(numNewMessages) {
         Serial.println("Bot response");
         handleNewMessages(numNewMessages);
+        client.setTimeout(5000);
         numNewMessages = bot.getUpdates(bot.last_message_received + 1);
       }
       lastTimeBotRan = millis();
     }
   }
+  
+  elapsedTime = (millis() - timerStart)/1000;
+  if ( elapsedTime > 1) {
+    Serial.println("Loop is " + String(elapsedTime) + " second");
+  }
 }
+
+
+void TelegaHello() {
+    
+    unsigned long ttt = millis();
+    Serial.println("sendMessage start");
+    
+    bot_sendMessage(CHAT_ID, "I am ready!!!!!  " + curIp, "");
+    
+    Serial.print("sendMessage end from ");
+    unsigned long wttt = (millis() - ttt)/1000;
+    Serial.print(wttt);
+    Serial.println(" second");
+}
+
+void WiFiConnect(){  
+  if ( ! WiFiIsOk) 
+    Serial.println("WiFi is _NOT_ available, but I'm working anyway.");
+  else {
+    Serial.println("");
+    Serial.print("Connected to ");
+    Serial.println(ssid);
+    Serial.print("IP address: ");
+    IPAddress localIP = WiFi.localIP();
+    curIp= localIP.toString();
+    curIpInt = localIP[3];
+    Serial.println(curIp);
+    Serial.println("HTTP server started");
+    configTime(4*3600, 0, "pool.ntp.org", "time.nist.gov"); //NTP sayti dlia schitivaniya vremeni
+  }
+  IsWorkModule = (curIpInt == workIp );
+  if ( IsWorkModule || ! WiFiIsOk) {
+    Serial.println("Рабочий модуль");    
+    IsTelegramBotAvailable = true;    
+    IsCanSendThing = true;
+  }
+  else 
+  {
+    Serial.println("Тестовый модуль");
+    IsCanSendThing = false;
+    interval = 300000;
+    IsTelegramBotAvailable = false;
+  }
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+const TickType_t xDelay = (100 / portTICK_PERIOD_MS);  // portTICK_PERIOD_MS - где-то 1 ms
+//xDelay = (1000 / portTICK_PERIOD_MS);   //  - пауза в 1 sec
+
+uint64_t counterTickStrobe = 0;
+
+void Task1code( void * parameter) {
+  for(;;) {
+      digitalWrite( PIN_STROBE, HIGH);
+      vTaskDelay(xDelay); 
+      digitalWrite( PIN_STROBE, LOW); 
+      vTaskDelay(xDelay); 
+      counterTickStrobe++;
+  }
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////
+void SensorsInit() {  
+  DS18B20.begin(); // по умолчанию разрешение датчика – 9-битное;
+  DS18B20.setResolution( 10);
+  sensCnt = DS18B20.getDeviceCount();  
+  Serial.printf("Plugged sensors %d\n", sensCnt);
+  if ( sensCnt > sensCntMax) {
+    SensorsOverflow = true;
+    Serial.printf("Max amount sensors only %d\n", sensCntMax);
+  }
+  for (int i=0; i < sensCntMax; i++) Numsens[i] = 0;
+
+  DeviceAddress tempDeviceAddress;
+  int cnt = ( sensCntMax > sensCnt) ? sensCnt : sensCntMax;
+  for (int i = 0; i < cnt; i++) {
+      DS18B20.getAddress(tempDeviceAddress, i);
+      int number = sensorconfig.getSensorNumber(tempDeviceAddress);
+      Numsens[i] = number;
+      Serial.print( String(number) + ", address = ");  
+      printAddress(tempDeviceAddress);
+      Serial.println(); 
+  }
+
+}
+
+
 
 ////////////////////////////////////////////////////////////////////////////////
 void processingEvent( Kettle &kettle) {
@@ -557,14 +691,17 @@ void processingEvent( Kettle &kettle) {
   if ( kettle.notif.IsAlert) {
     switch ( kettle.notif.event) {
       case Event::NotWorkSensorDefined: {
-        mess = "Рабочий сенсор не определён. Включаем " + String(kettle.prefix);
-        mess2 = "</br><span style=\"color:red;\">" + mess + "!!</span>";
+        mess = F("Рабочий сенсор не определён. Включаем ");
+        mess += String(kettle.prefix);
+        mess2 = F("</br><span style=\"color:red;\">");
+        mess2 += mess + "!!</span>";
         mess2.toCharArray( kettle_alert, sizeof(kettle_alert));
         break;
       }
       case Event::MoreTimeUpdate: {
         unsigned long diff =  millis()/60000 - kettle.work_sensor.UpdateTime;
-        mess = " Значение рабочего сенсора не обновлялось уже "+ String(diff) + " минут. Включаем "+ String(kettle.prefix);
+        mess = F(" Значение рабочего сенсора не обновлялось уже ");
+        mess += String(diff) + " минут. Включаем "+ String(kettle.prefix);
         mess2 = "</br><span style=\"color:red;\">" + mess + "!!</span>";
         mess2.toCharArray( kettle_alert, sizeof(kettle_alert));
         break;

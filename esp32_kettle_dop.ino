@@ -194,10 +194,20 @@ void handleSetParameter(Kettle &kettle) {
         IsNeedSave = true;
       }
     }
-    if ( kettle.tempOFF - kettle.tempON < 2) {
-      parameterValue = "Температура отключения должна быть выше температуры включения как минимум на 2 градуса. Исправляем.";
-      kettle.tempOFF = kettle.tempON + 2;
+    // чтобы выставлять только один параметр:
+    // если офф меньше он, значит надо править он и наоборот
+    if ( kettle.tempOFF - kettle.tempON <= 0 ) {
+      if ( kettle.lasttempOFF != kettle.tempOFF) {
+        kettle.tempON = kettle.tempOFF - 1;
+      }
+      else {
+        kettle.tempOFF = kettle.tempON + 1;
+      }
+      parameterValue = "Температура отключения должна быть выше температуры включения как минимум на 1 градус. Исправляем.";
+      IsNeedSave = true;
     }
+    kettle.lasttempOFF = kettle.tempOFF;
+    kettle.lasttempON = kettle.tempON;
     if ( IsNeedSave )
       kettle.EEPROM_save();
   }

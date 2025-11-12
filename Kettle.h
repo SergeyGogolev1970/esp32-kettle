@@ -101,8 +101,8 @@ public:
     SensorDate alartOFFsensor;
     bool IsHandleRejim;
     bool IsHandleStatus;
-    int tempON;
-    int tempOFF;
+    int tempON, lasttempON;
+    int tempOFF, lasttempOFF;
     int alartONtemp;
     int alartOFFtemp;
     // котёл включен = true (реле выключено)
@@ -110,6 +110,8 @@ public:
     const char* prefix;
     //String error_checkTemp = "";
     Notification notif;
+    // Если данные сенсора не обновлялись более этого времени (минут), включать
+    int MoreTimeUpdate;
 
 
 private:

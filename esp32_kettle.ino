@@ -13,9 +13,10 @@
 #include <EEPROM.h>
 #include <UniversalTelegramBot.h>   // Universal Telegram Bot Library written by Brian Lough: https://github.com/witnessmenow/Universal-Arduino-Telegram-Bot
 #include <ArduinoJson.h>
+#include "config.h"
 
 // Initialize Telegram BOT
-  #define BOTtoken "7414464907:AAEl2TplBE-VeNuGNt1MkD7Jn3M6OQJQUoM"  // your Bot Token (Get from Botfather)
+  //#define BOTtoken   // your Bot Token (Get from Botfather)
 
   // Use @myidbot to find out the chat ID of an individual or a group
   // Also note that you need to click "start" on a bot before it can
@@ -35,8 +36,8 @@
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature DS18B20(&oneWire);
 
-const char* ssid = "ZyXEL";
-const char* password = "QWERTYASDFGZXC";
+//const char* ssid = "";
+//const char* password = "";
 
 String curIp;
 
@@ -88,8 +89,7 @@ unsigned long StartTime;
 // ThingSpeak
 //
   unsigned long myChannelNumber = 1;  // 2644411
-  //const char * myWriteAPIKey = "X8T6T18LVRASJHTI";
-  const char *myWriteAPIKey[] = {"X8T6T18LVRASJHTI", "UJD29EZ4CHS3KWFW", "7NB70N9ZLZ4T5Q6I"};
+  //const char *myWriteAPIKey[] = {"__1", "__2", "__3"};
   // отправлять данные не чаще 1 раза в 15 секунд
   const int PeriodSendRequest = 16;
   // успешно или нет отправлены данные для каждого сенсора

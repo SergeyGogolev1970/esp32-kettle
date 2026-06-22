@@ -39,11 +39,14 @@ const char* ssid = "ZyXEL";
 const char* password = "QWERTYASDFGZXC";
 
 String curIp;
-/*
-IPAddress ip(192,168,1,17);  
-IPAddress gateway(192,168,1,1);
-IPAddress subnet(255,255,255,0);
-*/
+
+//#define IPMANUAL 
+#ifdef IPMANUAL 
+  IPAddress ip(192,168,0,206);  
+  IPAddress gateway(192,168,0,150);
+  IPAddress subnet(255,255,255,0);
+#endif
+
 WebServer server(80);
 HTTPUpdateServer httpUpdater;
 
@@ -114,8 +117,9 @@ SensorConfig sensorconfig;
 // телеграмм 
 //
   UniversalTelegramBot bot(BOTtoken, client);
-  // Checks for new messages every 1 second.
-  int botRequestDelay = 1000;
+  // Checks for new messages every 3 second.
+  // Значение критически важно, если будет менее 3-х секунд интервал опроса, то будут существенные задержки в ответе
+  int botRequestDelay = 3000;
   unsigned long lastTimeBotRan;
   // Максимальное количество попыток соединения с ботом до его отключения
   uint8_t botMaxConnectAttempt = 5;
@@ -337,6 +341,7 @@ String showTemp() {
         sout += String(SendRequestResult[i]) + " ";
       }
     }
+    sout += "</br>IP is "+ String(curIpInt);
     if (!  IsWorkModule) 
       sout += F("</br>Тестовый модуль.");
     if ( IsTelegaTemporarilyOff )
@@ -399,7 +404,9 @@ void setup(void){
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
-  //WiFi.config(ip, gateway, subnet);
+  #ifdef IPMANUAL
+    WiFi.config(ip, gateway, subnet);
+  #endif
 
   Serial.println("");
 
